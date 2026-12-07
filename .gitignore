@@ -16,3 +16,4 @@ part1-calltrace/out/
 .llm_cache/
 .vscode/
 .idea/
+part2-sysmon/reports/

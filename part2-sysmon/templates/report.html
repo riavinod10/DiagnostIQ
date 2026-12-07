@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DiagnostIQ Monitor report: {{ meta.session_id or "session" }}</title>
+<style>
+  :root {
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+    --line: #e7e7e7; --blue: #257de0; --critical: #dc3c3d; --serious: #f18a59; --good: #006c10;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 15px/1.55 "Segoe UI", system-ui, -apple-system, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 40px 24px 64px; }
+  header { margin-bottom: 28px; }
+  .eyebrow { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--blue); font-weight: 600; }
+  h1 { font-size: 28px; margin: 4px 0 6px; }
+  .sub { color: var(--ink-2); font-size: 14px; }
+  h2 { font-size: 19px; margin: 36px 0 12px; }
+  section.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px 24px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+  .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .kpi .v { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .kpi .k { font-size: 12px; color: var(--ink-2); }
+  .ai h2 { font-size: 16px; margin: 18px 0 6px; }
+  .ai h2:first-child { margin-top: 0; }
+  .ai ul { padding-left: 20px; }
+  .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+           border: 1px solid var(--line); color: var(--ink-2); }
+  .sev { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; }
+  .sev::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--ink-2); }
+  .sev.high::before { background: var(--critical); }
+  .sev.medium::before { background: var(--serious); }
+  .chart { margin: 0 0 18px; }
+  .chart img { width: 100%; height: auto; display: block; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  th, td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ok { color: var(--good); font-weight: 600; }
+  .miss { color: var(--critical); font-weight: 600; }
+  .muted { color: var(--ink-2); }
+  footer { margin-top: 40px; font-size: 12.5px; color: var(--ink-2); }
+  footer p { margin: 4px 0; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">DiagnostIQ Monitor</div>
+    <h1>System &amp; network health report</h1>
+    <div class="sub">
+      {{ meta.host or "unknown host" }} · {{ meta.os or "" }} · watching {{ meta.target or "whole system" }}<br>
+      {{ (meta.started_at or "") | replace("T", " ") }} → {{ (meta.stopped_at or "") | replace("T", " ") }}{% if meta.label %} · label “{{ meta.label }}”{% endif %} · generated {{ generated }}
+    </div>
+  </header>
+
+  <div class="kpis">
+    <div class="kpi"><div class="v">{{ kpis.duration }}</div><div class="k">captured ({{ kpis.samples }} samples)</div></div>
+    <div class="kpi"><div class="v">{{ kpis.incidents }}</div><div class="k">incidents detected</div></div>
+    <div class="kpi"><div class="v">{{ kpis.high }}</div><div class="k">high severity</div></div>
+    <div class="kpi"><div class="v">{{ kpis.findings }}</div><div class="k">whole-session findings</div></div>
+    {% if kpis.scenarios %}<div class="kpi"><div class="v">{{ kpis.scenarios }}</div><div class="k">test events detected</div></div>{% endif %}
+  </div>
+
+  <h2>Analysis {% if ai_used %}<span class="badge">AI-written{% if model %} · {{ model }}{% endif %}</span>{% else %}<span class="badge">facts only, AI unavailable</span>{% endif %}</h2>
+  <section class="card ai">{{ narrative_html | safe }}</section>
+
+  <h2>Metrics over time</h2>
+  <section class="card">
+    <p class="muted" style="margin-top:0">Red dots mark detected anomalies.{% if evaluation %} Grey bands show deliberately generated test events.{% endif %}</p>
+    {% for c in charts %}
+    <figure class="chart"><img src="{{ c.uri }}" alt="{{ c.title }} over time, {{ c.count }} anomalies marked"></figure>
+    {% endfor %}
+  </section>
+
+  <h2>Incidents</h2>
+  <section class="card">
+    {% if incidents %}
+    <table>
+      <thead><tr><th>#</th><th>Time</th><th>Severity</th><th>What changed</th><th>Test event</th><th>Detected by</th></tr></thead>
+      <tbody>
+      {% for i in incidents %}
+        <tr>
+          <td class="num">{{ i.id }}</td>
+          <td class="num">{{ i.clock }}<br><span class="muted">t={{ "%.0f"|format(i.start_s) }}–{{ "%.0f"|format(i.end_s) }}s</span></td>
+          <td><span class="sev {{ i.severity }}">{{ i.severity }}</span></td>
+          <td>{{ i.peaks_text }}</td>
+          <td>{% if i.test_event %}{{ i.test_event }}{% else %}<span class="muted">background</span>{% endif %}</td>
+          <td class="muted">{{ i.detectors | join(", ") }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p>No incidents detected.</p>{% endif %}
+    {% if findings %}
+    <h2 style="font-size:15px;margin-top:22px">Whole-session findings</h2>
+    <ul>{% for f in findings %}<li><span class="sev {{ f.severity }}">{{ f.severity }}</span> {{ f.note }}</li>{% endfor %}</ul>
+    {% endif %}
+  </section>
+
+  {% if evaluation %}
+  <h2>Detection check against test events</h2>
+  <section class="card">
+    <table>
+      <thead><tr><th>Test event</th><th>Started</th><th>Result</th><th>Delay</th><th>Detectors</th><th>What it did</th></tr></thead>
+      <tbody>
+      {% for e in evaluation %}
+        <tr>
+          <td>{{ e.scenario }}</td>
+          <td class="num">{{ e.clock }}</td>
+          <td>{% if e.status == "detected" %}<span class="ok">✓ detected</span>{% elif e.status == "not run" %}<span class="muted">not run</span>{% else %}<span class="miss">✗ missed</span>{% endif %}</td>
+          <td class="num">{% if e.detection_delay_s is not none %}{{ e.detection_delay_s }} s{% else %}–{% endif %}</td>
+          <td class="muted">{{ (e.detectors or []) | join(", ") }}</td>
+          <td class="muted">{{ e.note }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endif %}
+
+  <h2>Metric summary</h2>
+  <section class="card">
+    <table>
+      <thead><tr><th>Metric</th><th>Min</th><th>Mean</th><th>95th pct</th><th>Max</th></tr></thead>
+      <tbody>
+      {% for s in stats %}
+        <tr><td>{{ s.label }}</td><td class="num">{{ s.min }}</td><td class="num">{{ s.mean }}</td><td class="num">{{ s.p95 }}</td><td class="num">{{ s.max }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    <p><strong>How detection works.</strong> Three independent detectors run on every metric:
+      a robust rolling z-score (sudden spikes and drops against the last {{ detectors.zscore.window if detectors.zscore else 30 }} samples),
+      an Isolation Forest (unusual combinations across metrics; {{ detectors.isolation_forest.status if detectors.isolation_forest else "" }}),
+      and threshold rules (sustained CPU above 90%, fast-falling memory, latency, packet loss, retransmits).
+      Anomalies within 5 seconds of each other are grouped into one incident.</p>
+    <p>Generated by DiagnostIQ Monitor.</p>
+  </footer>
+</main>
+</body>
+</html>
