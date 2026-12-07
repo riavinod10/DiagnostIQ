@@ -197,6 +197,20 @@ def facts_for_llm(analysis, max_incidents=8):
     return "\n".join(lines)
 
 
+BANNED_ADVICE = ("defrag", "increase the system's network bandwidth", "increase network bandwidth", "upgrade your hardware",
+                 "contact support", "reinstall windows")
+
+
+def clean_ai_text(text):
+    kept = []
+    for line in text.splitlines():
+        low = line.lower()
+        if line.lstrip().startswith(("-", "*", "+")) and any(b in low for b in BANNED_ADVICE):
+            continue
+        kept.append(line)
+    return "\n".join(kept)
+
+
 def ai_narrative(analysis, use_ai):
     facts = facts_for_llm(analysis)
     prompt = (
@@ -208,7 +222,8 @@ def ai_narrative(analysis, use_ai):
         "## Key incidents\n"
         "Pick the four or five most important incidents. For each, one bullet starting with '**Incident N (HH:MM:SS)**' "
         "that says what changed, the likely cause and the impact. If the facts say it was during a test event, "
-        "say the test event caused it. If the facts say it was not during a test event, call it background activity.\n"
+        "say the test event caused it. If the facts say it was not during a test event, call it background activity. "
+        "When one incident changed several metrics, explain the connection (for example, CPU at 100% slowing network latency).\n"
         "## Recommendations\n"
         "Three or four specific bullets that follow directly from the facts above.\n\n"
         "RULES: use only numbers that appear in the FACTS. Copy 'rose to' and 'fell to' exactly as given. "
@@ -220,7 +235,7 @@ def ai_narrative(analysis, use_ai):
     text = ask_or_fallback(prompt, SYSTEM_PROMPT, fallback="")
     if not text.strip() or text.startswith(" (") or "##" not in text:
         return None, facts
-    return text, facts
+    return clean_ai_text(text), facts
 
 
 def fallback_narrative(analysis):
