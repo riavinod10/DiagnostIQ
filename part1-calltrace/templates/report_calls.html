@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DiagnostIQ Trace: {{ a.program }}</title>
+<style>
+  :root { --page:#f9f9f9; --surface:#fff; --ink:#191919; --ink-2:#666; --line:#e7e7e7; --blue:#257de0;
+          --critical:#dc3c3d; --serious:#f18a59; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:15px/1.55 "Segoe UI",system-ui,sans-serif; }
+  main { max-width:980px; margin:0 auto; padding:40px 24px 64px; }
+  .eyebrow { font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--blue); font-weight:600; }
+  h1 { font-size:28px; margin:4px 0 6px; }
+  .sub { color:var(--ink-2); font-size:14px; }
+  h2 { font-size:19px; margin:34px 0 12px; }
+  section.card { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:20px 24px; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; }
+  .kpi { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .kpi .v { font-size:24px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .kpi .k { font-size:12px; color:var(--ink-2); }
+  .ai h2 { font-size:16px; margin:18px 0 6px; } .ai h2:first-child { margin-top:0; } .ai ul { padding-left:20px; }
+  .badge { display:inline-block; font-size:11px; font-weight:600; padding:2px 8px; border-radius:999px; border:1px solid var(--line); color:var(--ink-2); }
+  .warn { background:#fff5e6; border:1px solid #f2c88b; color:#8a5a12; border-radius:8px; padding:10px 14px; font-size:13.5px; margin-bottom:14px; }
+  .sev { display:inline-flex; align-items:center; gap:6px; font-weight:600; font-size:13px; }
+  .sev::before { content:""; width:9px; height:9px; border-radius:50%; background:var(--ink-2); }
+  .sev.high::before { background:var(--critical); } .sev.medium::before { background:var(--serious); }
+  .chart img, .flame { width:100%; height:auto; display:block; }
+  .flame-wrap { overflow-x:auto; }
+  .hint { color:var(--ink-2); font-size:12.5px; margin:8px 0 0; }
+  table { width:100%; border-collapse:collapse; font-size:13.5px; }
+  th { text-align:left; font-weight:600; color:var(--ink-2); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  th.num, td.num { text-align:right; }
+  th,td { padding:8px 10px; border-bottom:1px solid var(--line); }
+  td.num { font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .muted { color:var(--ink-2); } code { background:#f1f1f1; padding:1px 5px; border-radius:4px; font-size:13px; }
+  footer { margin-top:38px; font-size:12.5px; color:var(--ink-2); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">DiagnostIQ Trace &middot; function-level</div>
+    <h1>Root-cause profile of <code>{{ a.program }}</code></h1>
+    <div class="sub">{{ "{:,}".format(a.events) }} calls traced in {{ "%.2f"|format(a.duration_s) }} s &middot;
+      {{ a.functions_shown }} functions ({{ a.functions_hidden }} system functions hidden) &middot; generated {{ generated }}</div>
+  </header>
+
+  {% if a.events_overflow %}<div class="warn">The trace buffer filled up during this run, so activity after that point is
+    missing. Reduce the workload or raise <code>MAX_EVENTS</code> for a complete trace.</div>{% endif %}
+
+  <div class="kpis">
+    <div class="kpi"><div class="v">{{ "{:,}".format(a.events) }}</div><div class="k">calls traced</div></div>
+    <div class="kpi"><div class="v">{{ fmt_ms(a.total_self_ms) }}</div><div class="k">total self-time</div></div>
+    <div class="kpi"><div class="v">{{ a.functions_shown }}</div><div class="k">functions</div></div>
+    <div class="kpi"><div class="v">{{ a.findings|length }}</div><div class="k">findings</div></div>
+  </div>
+
+  <h2>Analysis {% if ai_used %}<span class="badge">AI-written{% if model %} &middot; {{ model }}{% endif %}</span>{% else %}<span class="badge">facts only, AI unavailable</span>{% endif %}</h2>
+  <section class="card ai">{{ narrative | safe }}</section>
+
+  <h2>Findings</h2>
+  <section class="card">
+    {% if a.findings %}<ul style="padding-left:0; list-style:none; margin:0">
+      {% for f in a.findings %}<li style="margin:0 0 10px"><span class="sev {{ f.severity }}">{{ f.severity }}</span> {{ f.text }}</li>{% endfor %}
+    </ul>{% else %}<p>No notable findings.</p>{% endif %}
+  </section>
+
+  {% if flame_svg %}
+  <h2>Flame graph</h2>
+  <section class="card">
+    <p class="muted" style="margin-top:0">Each bar is a function; width is inclusive time. Lower rows are called by the row
+      above. Hover a bar for exact numbers.</p>
+    <div class="flame-wrap">{{ flame_svg | safe }}</div>
+    <p class="hint">An interactive version opens at speedscope.app using the <code>.folded.txt</code> file saved beside the trace.</p>
+  </section>
+  {% endif %}
+
+  <h2>Where time is spent</h2>
+  <section class="card">
+    {% if chart %}<figure class="chart"><img src="{{ chart }}" alt="Functions by self-time"></figure>{% endif %}
+    {% if a.hot_path %}<p class="muted">Hottest single path: <code>{{ a.hot_path.stack }}</code> &mdash; {{ fmt_ms(a.hot_path.self_ms) }} of self-time.</p>{% endif %}
+  </section>
+
+  <h2>Functions by self-time</h2>
+  <section class="card">
+    <table>
+      <thead><tr><th>Function</th><th class="num">Calls</th><th class="num">Self</th><th class="num">Inclusive</th><th class="num">Slowest</th><th class="num">Net memory</th><th>Location</th></tr></thead>
+      <tbody>
+      {% for f in a.top_by_self %}
+        <tr><td><code>{{ f.name }}</code></td><td class="num">{{ "{:,}".format(f.count) }}</td>
+          <td class="num">{{ f.self_fmt }}</td><td class="num">{{ f.incl_fmt }}</td><td class="num">{{ f.max_fmt }}</td>
+          <td class="num">{{ f.net_kb }}</td><td class="muted">{{ f.file }}:{{ f.line }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <h2>Most-called functions</h2>
+  <section class="card">
+    <table>
+      <thead><tr><th>Function</th><th class="num">Calls</th><th class="num">Self</th><th class="num">Inclusive</th><th>Location</th></tr></thead>
+      <tbody>
+      {% for f in a.top_by_count %}
+        <tr><td><code>{{ f.name }}</code></td><td class="num">{{ "{:,}".format(f.count) }}</td>
+          <td class="num">{{ f.self_fmt }}</td><td class="num">{{ f.incl_fmt }}</td><td class="muted">{{ f.file }}:{{ f.line }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    <p><strong>How this works.</strong> The target program is compiled with <code>-finstrument-functions</code>, so the
+      DiagnostIQ library is called on every function entry and exit. It records timestamps and <code>malloc</code>/<code>free</code>
+      sizes into memory, and at the end resolves names and line numbers from the program's debug symbols (DbgHelp).
+      <em>Self-time</em> is time in a function's own code; <em>inclusive-time</em> adds the functions it calls. A long
+      single call with nothing underneath it may be heavy computation or a blocking wait &mdash; timing alone cannot tell
+      them apart.</p>
+  </footer>
+</main>
+</body>
+</html>

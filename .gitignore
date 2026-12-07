@@ -18,3 +18,5 @@ part1-calltrace/out/
 .idea/
 part2-sysmon/reports/
 part1-calltrace/reports/
+calltrace_*.json
+*.folded.txt
