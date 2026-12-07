@@ -1,116 +1,111 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DiagnostIQ Trace: {{ a.process }}</title>
-<style>
-  :root { --page:#f9f9f9; --surface:#fff; --ink:#191919; --ink-2:#666; --line:#e7e7e7; --blue:#257de0;
-          --critical:#dc3c3d; --serious:#f18a59; --good:#006c10; }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--page); color:var(--ink); font:15px/1.55 "Segoe UI",system-ui,sans-serif; }
-  main { max-width:980px; margin:0 auto; padding:40px 24px 64px; }
-  .eyebrow { font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--blue); font-weight:600; }
-  h1 { font-size:28px; margin:4px 0 6px; }
-  .sub { color:var(--ink-2); font-size:14px; }
-  h2 { font-size:19px; margin:34px 0 12px; }
-  section.card { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:20px 24px; }
-  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; }
-  .kpi { background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
-  .kpi .v { font-size:24px; font-weight:600; font-variant-numeric:tabular-nums; }
-  .kpi .k { font-size:12px; color:var(--ink-2); }
-  .ai h2 { font-size:16px; margin:18px 0 6px; } .ai h2:first-child { margin-top:0; } .ai ul { padding-left:20px; }
-  .badge { display:inline-block; font-size:11px; font-weight:600; padding:2px 8px; border-radius:999px; border:1px solid var(--line); color:var(--ink-2); }
-  .sev { display:inline-flex; align-items:center; gap:6px; font-weight:600; font-size:13px; }
-  .sev::before { content:""; width:9px; height:9px; border-radius:50%; background:var(--ink-2); }
-  .sev.high::before { background:var(--critical); } .sev.medium::before { background:var(--serious); } .sev.info::before { background:var(--blue); }
-  .chart { margin:0 0 16px; } .chart img { width:100%; height:auto; display:block; }
-  table { width:100%; border-collapse:collapse; font-size:13.5px; }
-  th { text-align:left; font-weight:600; color:var(--ink-2); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
-  th.num, td.num { text-align:right; }
-  th,td { padding:8px 10px; border-bottom:1px solid var(--line); }
-  td.num { font-variant-numeric:tabular-nums; white-space:nowrap; }
-  .muted { color:var(--ink-2); }
-  code { background:#f1f1f1; padding:1px 5px; border-radius:4px; font-size:13px; }
-  footer { margin-top:38px; font-size:12.5px; color:var(--ink-2); }
-</style>
-</head>
-<body>
-<main>
-  <header>
-    <div class="eyebrow">DiagnostIQ Trace</div>
-    <h1>What <code>{{ a.process }}</code> was doing</h1>
-    <div class="sub">
-      Function-call trace · {{ a.hooked }} Windows functions watched · {{ "%.1f"|format(a.duration_s) }} s
-      {% if a.started %}· started {{ a.started | replace("T", " ") }}{% endif %} · generated {{ generated }}
+{% extends "base.html" %}
+{% block title %}DiagnostIQ Trace · {{ a.process }}{% endblock %}
+{% block eyebrow %}DiagnostIQ Trace &middot; live app &middot; Windows API calls{% endblock %}
+{% block heading %}What <code>{{ a.process }}</code> was doing{% endblock %}
+{% block meta %}Attached to the running app for {{ "%.1f"|format(a.duration_s) }} s &middot; {{ a.hooked }} Windows functions watched
+  {% if a.started %}&middot; started {{ a.started | replace("T", " ") }}{% endif %} &middot; generated {{ generated }}{% endblock %}
+{% block verdict %}
+<div class="verdict">
+  {% if lead %}<span class="tag">Main issue</span>
+  <p><b>{{ lead.title }}</b>{% if lead.function %}: <code>{{ lead.function }}</code>{% endif %} &mdash; {{ lead.metric }}.</p>
+  {% elif idle %}<span class="tag info">Mostly idle</span>
+  <p>The app was <b>waiting for input {{ "%.0f"|format(100 - busy_pct) }}% of the time</b> &mdash; no performance problem in this session.</p>
+  {% else %}<span class="tag ok">Healthy</span><p>No significant problems were found in this session.</p>{% endif %}
+</div>
+{% endblock %}
+
+{% block kpis %}
+<div class="kpis">
+  <div class="kpi"><div class="k">System calls captured</div><div class="v">{{ "{:,}".format(a.total_calls) }}</div>
+    <div class="s">{{ "%.0f"|format(a.calls_per_s) }} per second</div></div>
+  <div class="kpi"><div class="k">Active system-call time</div><div class="v">{{ fmt_ms(a.work_ms) }}</div>
+    <div class="s">time spent inside Windows calls</div></div>
+  <div class="kpi"><div class="k">Working vs waiting</div><div class="v">{{ "%.0f"|format(busy_pct) if busy_pct >= 1 else "<1" }}% busy</div>
+    <div class="meter"><i style="width:{{ [busy_pct, 1.5]|max }}%;background:#3d4451"></i><i style="width:{{ 100 - busy_pct }}%;background:#d9dce2"></i></div></div>
+  <div class="kpi"><div class="k">Findings</div><div class="v">{{ a.findings|length }}</div>
+    <div class="s">{{ a.findings|selectattr("severity", "equalto", "high")|list|length }} high</div></div>
+</div>
+{% endblock %}
+
+{% block body %}
+<section>
+  <div class="sh"><h2>Findings</h2><span class="note">colours show the kind of Windows call</span></div>
+  <div class="findings">
+    {% for f in a.findings %}
+    <div class="finding {{ f.severity }}">
+      <div class="top"><span class="kind">{{ f.title }}</span><span class="chip {{ f.severity }}">{{ f.severity|capitalize }}</span></div>
+      {% if f.function %}<div class="fn"><span class="dot" style="background:{{ f.color }}"></span>{{ f.function }}</div>{% endif %}
+      {% if f.metric %}<div class="metric">{{ f.metric }}</div>{% endif %}
+      <p>{{ f.text }}</p>
+      {% if f.location %}<div class="loc">{{ f.location }}</div>{% endif %}
     </div>
-  </header>
-
-  <div class="kpis">
-    <div class="kpi"><div class="v">{{ "{:,}".format(a.total_calls) }}</div><div class="k">system calls captured</div></div>
-    <div class="kpi"><div class="v">{{ "%.0f"|format(a.calls_per_s) }}/s</div><div class="k">call rate</div></div>
-    <div class="kpi"><div class="v">{{ fmt_ms(a.work_ms) }}</div><div class="k">active system-call time</div></div>
-    <div class="kpi"><div class="v">{{ fmt_ms(a.wait_ms) }}</div><div class="k">waiting / idle</div></div>
-    <div class="kpi"><div class="v">{{ a.findings|length }}</div><div class="k">findings</div></div>
+    {% else %}<div class="card">No notable findings.</div>{% endfor %}
   </div>
+</section>
 
-  <h2>Analysis {% if ai_used %}<span class="badge">AI-written{% if model %} · {{ model }}{% endif %}</span>{% else %}<span class="badge">facts only, AI unavailable</span>{% endif %}</h2>
-  <section class="card ai">{{ narrative | safe }}</section>
+<section>
+  <div class="sh"><h2>AI analysis</h2>{% if ai_used %}<span class="badge">AI-written{% if model %} &middot; {{ model }}{% endif %}</span>{% else %}<span class="badge off">facts only &middot; AI unavailable</span>{% endif %}</div>
+  <div class="card ai">{{ narrative | safe }}</div>
+</section>
 
-  <h2>Findings</h2>
-  <section class="card">
-    {% if a.findings %}<ul style="padding-left:0; list-style:none; margin:0">
-      {% for f in a.findings %}<li style="margin:0 0 10px"><span class="sev {{ f.severity }}">{{ f.severity }}</span> {{ f.text }}</li>{% endfor %}
-    </ul>{% else %}<p>No notable findings.</p>{% endif %}
-  </section>
+<section>
+  <div class="sh"><h2>Charts</h2><span class="note">hover for exact numbers</span></div>
 
-  <h2>Activity over time</h2>
-  <section class="card">
-    {% if charts.timeline %}<figure class="chart"><img src="{{ charts.timeline }}" alt="System calls per second"></figure>{% endif %}
-    {% if charts.busy_wait %}<figure class="chart"><img src="{{ charts.busy_wait }}" alt="Working vs waiting each second"></figure>{% endif %}
-    {% if charts.categories %}<figure class="chart"><img src="{{ charts.categories }}" alt="Time by category"></figure>{% endif %}
-  </section>
+  {% if charts.activity %}<div class="card chart">
+    <h3>Activity over time</h3>
+    <p class="how">Each column is one second. <b>Taller column = the app made more Windows calls that second</b> &mdash; the busy moments line up with when you were using it.</p>
+    <div class="scroll">{{ charts.activity | safe }}</div>
+  </div>{% endif %}
 
-  <h2>Busiest functions by time</h2>
-  <section class="card">
-    <table>
-      <thead><tr><th>Function</th><th>Category</th><th class="num">Calls</th><th class="num">Total</th><th class="num">Average</th><th class="num">Slowest</th><th class="num">Data</th><th class="num">Failures</th></tr></thead>
-      <tbody>
-      {% for x in a.top_by_time %}
-        <tr><td><code>{{ x.name }}</code>{% if x.slowest_arg %}<br><span class="muted" style="font-size:12px">slowest: {{ x.slowest_arg }}</span>{% endif %}</td>
-          <td class="muted">{{ x.label }}</td>
-          <td class="num">{{ "{:,}".format(x.count) }}</td>
-          <td class="num">{{ x.total_fmt }}</td>
-          <td class="num">{{ x.avg_fmt }}</td>
-          <td class="num">{{ x.max_fmt }}</td>
-          <td class="num">{{ x.bytes_fmt }}</td>
-          <td class="num">{{ x.failures or "" }}</td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </section>
+  {% if charts.share %}<div class="card chart">
+    <h3>What kind of work it did</h3>
+    <p class="how">The whole bar is the app's active system-call time (waiting excluded). <b>Each block is one kind of Windows work</b> &mdash; files, registry, memory, UI and so on.</p>
+    <div class="scroll">{{ charts.share | safe }}</div>
+  </div>{% endif %}
 
-  <h2>Most-called functions</h2>
-  <section class="card">
-    <table>
-      <thead><tr><th>Function</th><th>Category</th><th class="num">Calls</th><th class="num">Per second</th><th class="num">Total time</th></tr></thead>
-      <tbody>
-      {% for x in a.top_by_count %}
-        <tr><td><code>{{ x.name }}</code></td><td class="muted">{{ x.label }}</td>
-          <td class="num">{{ "{:,}".format(x.count) }}</td><td class="num">{{ "%.0f"|format(x.calls_per_s) }}</td>
-          <td class="num">{{ x.total_fmt }}</td></tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </section>
+  {% if charts.top %}<div class="card chart">
+    <h3>Busiest Windows calls</h3>
+    <p class="how">Total time spent in each call. <b>Colour shows the kind of work</b>, matching the bar above.</p>
+    <div class="scroll">{{ charts.top | safe }}</div>
+  </div>{% endif %}
 
-  <footer>
-    <p><strong>How this works.</strong> DiagnostIQ Trace attaches to a running Windows application and intercepts the
-      Windows API functions it calls (file, registry, memory, module, thread, network, UI and waiting calls) using
-      Microsoft Detours. For each function it records the call count, total and maximum time, bytes moved and failures.
-      Internal application functions are not visible this way — only the Windows calls the app makes. Waiting calls such
-      as <code>GetMessageW</code> represent time the app spent idle waiting for input, not slow work.</p>
-  </footer>
-</main>
-</body>
-</html>
+  {% if charts.bubble %}<div class="card chart">
+    <h3>How often vs how slow</h3>
+    <p class="how">Each bubble is a Windows call; <b>bigger bubble = more total time</b>. Top-left calls are slow each time; bottom-right calls are cheap but very frequent.</p>
+    <div class="scroll">{{ charts.bubble | safe }}</div>
+  </div>{% endif %}
+</section>
+
+<section>
+  <details class="card">
+    <summary>All recorded calls ({{ calls|length }})</summary>
+    <div class="inner">
+      <table>
+        <thead><tr><th>Call</th><th>Kind</th><th class="n">Count</th><th class="n">Total</th><th class="n">Average</th>
+          <th class="n">Slowest</th><th class="n">Data</th><th class="n">Failures</th></tr></thead>
+        <tbody>
+        {% for x in calls %}
+          <tr><td><span class="fnc"><span class="dot" style="background:{{ x.color }}"></span>{{ x.name }}</span>
+              {% if x.slowest_arg %}<div class="muted mono" style="font-size:12px">slowest: {{ x.slowest_arg }}</div>{% endif %}</td>
+            <td class="muted">{{ x.label }}</td><td class="n">{{ "{:,}".format(x.count) }}</td><td class="n">{{ x.total_fmt }}</td>
+            <td class="n">{{ x.avg_fmt }}</td><td class="n">{{ x.max_fmt }}</td><td class="n">{{ x.bytes_fmt }}</td>
+            <td class="n">{{ x.failures or "" }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+</section>
+{% endblock %}
+
+{% block footer %}
+<h4>How this was measured</h4>
+<p>DiagnostIQ Trace attaches to an app that is already running and intercepts the Windows API functions it calls
+  (files, registry, memory, module loading, threads, network, UI and waiting) using Microsoft Detours. For each function it
+  records the call count, total and slowest time, bytes moved and failures.</p>
+<ul>
+  <li>Only the Windows calls the app makes are visible this way, not the app's own internal functions. Full function-level detail needs the program to be compiled with DiagnostIQ (Mode A).</li>
+  <li>Waiting calls such as <code>GetMessageW</code> are time the app spent idle waiting for input, not slow work.</li>
+  <li>Sandboxed Microsoft Store apps (for example the Windows 11 Calculator) block the results from leaving their sandbox; classic desktop apps work.</li>
+</ul>
+{% endblock %}

@@ -1,16 +1,10 @@
 import argparse
-import base64
-import io
 import json
 import os
 import sys
 from datetime import datetime
 from pathlib import Path
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import markdown
 import pandas as pd
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -18,6 +12,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from common.llm import ask_or_fallback
+from common import svgcharts
 
 SESSIONS_DIR = HERE / "sessions"
 REPORTS_DIR = HERE / "reports"
@@ -25,13 +20,6 @@ TEMPLATES_DIR = HERE / "templates"
 
 from detect import METRICS
 
-INK = "#191919"
-INK_2 = "#666666"
-GRID = "#e7e7e7"
-AXIS = "#c2c2c2"
-SERIES = ["#257de0", "#f47230"]
-CRITICAL = "#dc3c3d"
-BAND = "#efefef"
 
 CHARTS = [
     ("CPU usage", "%", ["cpu_pct"]),
@@ -93,20 +81,25 @@ def clock(ts):
     return datetime.fromisoformat(ts).strftime("%H:%M:%S")
 
 
-def fig_to_data_uri(fig):
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=144, bbox_inches="tight", facecolor="white")
-    plt.close(fig)
-    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+def series_scale(df, cols, unit):
+    peak = max((df[c].max() for c in cols if c in df.columns and df[c].notna().any()), default=0)
+    if unit == "KB/s" and peak >= 1024:
+        return 1 / 1024, "MB/s"
+    return 1.0, unit
 
 
-def style_axes(ax):
-    for side in ("top", "right", "left"):
-        ax.spines[side].set_visible(False)
-    ax.spines["bottom"].set_color(AXIS)
-    ax.tick_params(colors=INK_2, labelsize=8, length=0)
-    ax.grid(axis="y", color=GRID, linewidth=0.8)
-    ax.set_axisbelow(True)
+def axis_fmt(unit):
+    if unit == "%":
+        return lambda v: f"{v:.0f}%"
+    if unit == "MB":
+        return lambda v: f"{v:,.0f} MB"
+    if unit == "MB/s":
+        return lambda v: f"{v:,.1f} MB/s" if v < 10 else f"{v:,.0f} MB/s"
+    if unit == "KB/s":
+        return lambda v: f"{v:,.0f} KB/s"
+    if unit == "ms":
+        return lambda v: f"{v:.0f} ms"
+    return lambda v: f"{v:,.1f}" if v < 10 else f"{v:,.0f}"
 
 
 def build_charts(df, analysis):
@@ -114,34 +107,43 @@ def build_charts(df, analysis):
     anomalies = analysis.get("anomalies", [])
     scenarios = [e for e in analysis.get("evaluation", []) if e.get("status") != "not run"]
     t0 = df["timestamp"].iloc[0]
+    bands = [((pd.Timestamp(sc_["start"]) - t0).total_seconds(), (pd.Timestamp(sc_["end"]) - t0).total_seconds(), sc_["scenario"])
+             for sc_ in scenarios]
+    xs = [float(v) for v in df["elapsed_s"]]
     for title, unit, cols in CHARTS:
         cols = [c for c in cols if c in df.columns and df[c].notna().any()]
         if not cols:
             continue
-        fig, ax = plt.subplots(figsize=(9, 2.4))
-        style_axes(ax)
-        for sc in scenarios:
-            a = (pd.Timestamp(sc["start"]) - t0).total_seconds()
-            b = (pd.Timestamp(sc["end"]) - t0).total_seconds()
-            ax.axvspan(a, b, color=BAND, zorder=0, linewidth=0)
-            ax.text((a + b) / 2, 1.0, sc["scenario"], transform=ax.get_xaxis_transform(), ha="center", va="bottom",
-                     fontsize=7, color=INK_2)
+        k, shown = series_scale(df, cols, unit)
+        fmt = axis_fmt(shown)
+        series = []
         for i, col in enumerate(cols):
-            ax.plot(df["elapsed_s"], df[col], color=SERIES[i], linewidth=1.6, label=label(col), zorder=2)
-        marks = [a for a in anomalies if a["metric"] in cols and a["value"] is not None]
-        if marks:
-            ax.scatter([m["elapsed_s"] for m in marks], [m["value"] for m in marks], s=34, color=CRITICAL,
-                       edgecolors="white", linewidths=1.2, zorder=3, label="Anomaly")
-        ax.set_xlim(df["elapsed_s"].min(), df["elapsed_s"].max())
-        ax.set_ylim(bottom=0)
-        ax.set_xlabel("seconds since start", fontsize=8, color=INK_2)
-        ax.set_ylabel(unit, fontsize=8, color=INK_2)
-        ax.set_title(title, loc="left", fontsize=10, color=INK, pad=14 if scenarios else 6)
-        if len(cols) > 1 or marks:
-            ax.legend(loc="upper right", fontsize=7, frameon=False, ncol=len(cols) + (1 if marks else 0),
-                      labelcolor=INK_2, bbox_to_anchor=(1, 1.22 if scenarios else 1.15))
-        charts.append({"title": title, "uri": fig_to_data_uri(fig), "count": len(marks)})
+            ys = [None if pd.isna(v) else float(v) * k for v in df[col]]
+            series.append((label(col), ys, svgcharts.SERIES[i]))
+        markers = []
+        for an in anomalies:
+            if an["metric"] in cols and an["value"] is not None:
+                markers.append((an["elapsed_s"], an["value"] * k,
+                                f"{clock(an['timestamp'])} \u00b7 {label(an['metric'])} {fmt(an['value'] * k)}\n"
+                                f"{an['note'] or 'anomaly'} ({an['detector'].replace('_', ' ')})"))
+        svg = svgcharts.line_chart(xs, series, fmt, lambda v: f"{v:.0f}s", markers=markers, bands=bands,
+                                   label=f"{title} over time", height=170)
+        if svg:
+            charts.append({"title": title, "svg": svg, "count": len(markers)})
     return charts
+
+
+def overview_chart(df, analysis):
+    duration = float(df["elapsed_s"].max() or 0)
+    scenarios = [e for e in analysis.get("evaluation", []) if e.get("status") != "not run"]
+    t0 = df["timestamp"].iloc[0]
+    bands = [((pd.Timestamp(e["start"]) - t0).total_seconds(), (pd.Timestamp(e["end"]) - t0).total_seconds(), e["scenario"])
+             for e in scenarios]
+    events = []
+    for inc in analysis.get("incidents", []):
+        tip = (f"Incident #{inc['id']} at {clock(inc['start'])} ({inc['severity']})\n" + "\n".join(inc.get("changes", [])[:4]))
+        events.append({"id": inc["id"], "start": inc["start_s"], "end": inc["end_s"], "severity": inc["severity"], "tip": tip})
+    return svgcharts.event_strip(duration, events, bands)
 
 
 def annotate_incidents(analysis, df):
@@ -274,36 +276,58 @@ def main():
     ai_used = text is not None
     narrative_html = markdown.markdown(text if ai_used else fallback_narrative(analysis), extensions=["sane_lists"])
 
+    overview = overview_chart(df, analysis)
     meta = analysis.get("session", {})
     incidents = analysis.get("incidents", [])
     evaluation = analysis.get("evaluation", [])
+    findings = analysis.get("findings", [])
     ran = [e for e in evaluation if e.get("status") != "not run"]
     for inc in incidents:
         inc["clock"] = clock(inc["start"])
-        inc["peaks_text"] = "; ".join(inc["changes"])
+        inc["headline"] = " \u00b7 ".join(label(m) for m in inc["metrics"][:3]) + (" \u2026" if len(inc["metrics"]) > 3 else "")
     for e in evaluation:
         e["clock"] = clock(e["start"])
-    stats = [{"label": label(m), "unit": unit_of(m), **{k: human(v, unit_of(m)) for k, v in s.items()}}
-             for m, s in analysis.get("summary", {}).items()]
+    stats = [{"label": label(m), "unit": unit_of(m), **{k: human(v, unit_of(m)) for k, v in st.items()}}
+             for m, st in analysis.get("summary", {}).items()]
+    background = [i for i in incidents if not i.get("test_event")]
+    high = sum(1 for i in incidents if i["severity"] == "high")
+    detected = sum(1 for e in ran if e["detected"])
 
-    env = Environment(loader=FileSystemLoader(TEMPLATES_DIR), autoescape=select_autoescape(["html"]))
+    if findings:
+        worst = sorted(findings, key=lambda f: {"high": 0, "medium": 1}.get(f["severity"], 2))[0]
+        verdict = {"tag": "Main issue", "cls": "", "html": f"<b>{worst['note'][0].upper() + worst['note'][1:]}</b>."}
+    elif background:
+        verdict = {"tag": "Attention", "cls": "", "html": f"<b>{len(background)} incident(s)</b> happened outside the test events &mdash; real activity worth a look."}
+    elif incidents:
+        verdict = {"tag": "Summary", "cls": "info", "html": f"<b>{len(incidents)} incidents</b> detected, all during the deliberate test events."}
+    else:
+        verdict = {"tag": "Healthy", "cls": "ok", "html": "No unusual behaviour was detected in this session."}
+    if ran:
+        verdict["html"] += f" The detector caught <b>{detected} of {len(ran)}</b> test events."
+
+    env = Environment(loader=FileSystemLoader([TEMPLATES_DIR, HERE.parent / "common" / "templates"]),
+                      autoescape=select_autoescape(["html"]))
     html = env.get_template("report.html").render(
         meta=meta,
         generated=datetime.now().strftime("%d %b %Y, %H:%M"),
+        verdict=verdict,
         kpis={
-            "duration": f"{meta.get('duration_s', len(df))} s",
+            "duration": f"{meta.get('duration_s', len(df)):.0f} s" if isinstance(meta.get("duration_s"), (int, float)) else f"{len(df)} s",
             "samples": analysis.get("samples", len(df)),
             "incidents": len(incidents),
-            "high": sum(1 for i in incidents if i["severity"] == "high"),
-            "findings": len(analysis.get("findings", [])),
-            "scenarios": f"{sum(1 for e in ran if e['detected'])}/{len(ran)}" if ran else None,
+            "high": high,
+            "background": len(background),
+            "findings": len(findings),
+            "detected": detected,
+            "ran": len(ran),
         },
         narrative_html=narrative_html,
         ai_used=ai_used,
         model=os.getenv("OLLAMA_MODEL", "") if os.getenv("LLM_PROVIDER", "ollama") == "ollama" else os.getenv("LLM_MODEL", ""),
+        overview=overview,
         charts=charts,
         incidents=incidents,
-        findings=analysis.get("findings", []),
+        findings=findings,
         evaluation=evaluation,
         stats=stats,
         detectors=analysis.get("detectors", {}),

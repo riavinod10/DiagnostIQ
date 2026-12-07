@@ -1,236 +1,120 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DiagnostIQ Trace · {{ a.program }}</title>
-<style>
-  :root {
-    --page:#f4f5f7; --surface:#ffffff; --ink:#191919; --ink-2:#5f6368; --ink-3:#8a8f98; --line:#e6e8ec;
-    --hero:#12151d; --hero-2:#1c2232; --accent:#4c9aff; --blue:#257de0;
-    --critical:#dc3c3d; --serious:#f18a59; --info:#257de0;
-    --radius:14px; --shadow:0 1px 2px rgba(16,24,40,.05), 0 4px 16px rgba(16,24,40,.06);
-    --mono:"Cascadia Code","JetBrains Mono",Consolas,ui-monospace,monospace;
-  }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--page); color:var(--ink); font:15px/1.6 "Segoe UI",Inter,system-ui,-apple-system,sans-serif; }
-  code, .mono { font-family:var(--mono); font-size:.92em; }
-  .wrap { max-width:1040px; margin:0 auto; padding:0 28px; }
+{% extends "base.html" %}
+{% block title %}DiagnostIQ Trace · {{ a.program }}{% endblock %}
+{% block eyebrow %}DiagnostIQ Trace &middot; function-level profile{% endblock %}
+{% block heading %}What slows down <code>{{ a.program }}</code>{% endblock %}
+{% block meta %}{{ "{:,}".format(a.events) }} function calls recorded in {{ "%.2f"|format(a.duration_s) }} s
+  &middot; {{ a.functions_shown }} functions{% if a.functions_hidden %} ({{ a.functions_hidden }} system functions hidden){% endif %}
+  &middot; generated {{ generated }}{% endblock %}
+{% block verdict %}
+<div class="verdict">
+  {% if lead %}<span class="tag">Main issue</span>
+  <p><b>{{ lead.title }}</b> in <code>{{ lead.function }}</code> &mdash; {{ lead.metric }}.</p>
+  {% else %}<span class="tag ok">Healthy</span><p>No significant problems were found in this run.</p>{% endif %}
+</div>
+{% endblock %}
 
-  .hero { background:linear-gradient(135deg,var(--hero) 0%,var(--hero-2) 100%); color:#fff; padding:44px 0 92px; }
-  .eyebrow { font-size:12px; letter-spacing:.12em; text-transform:uppercase; color:var(--accent); font-weight:700; }
-  .hero h1 { font-size:34px; line-height:1.15; margin:10px 0 6px; font-weight:700; letter-spacing:-.01em; }
-  .hero h1 code { font-size:.9em; background:rgba(255,255,255,.08); padding:2px 10px; border-radius:8px; }
-  .hero .meta { color:#aab3c5; font-size:13.5px; }
-  .verdict { margin-top:22px; display:flex; gap:14px; align-items:flex-start; background:rgba(255,255,255,.06);
-             border:1px solid rgba(255,255,255,.12); border-radius:12px; padding:14px 18px; max-width:760px; }
-  .verdict .tag { flex:none; font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase;
-                  background:var(--critical); color:#fff; padding:4px 9px; border-radius:6px; margin-top:2px; }
-  .verdict .tag.ok { background:#0aac23; }
-  .verdict p { margin:0; font-size:15.5px; }
-  .verdict p b { color:#fff; }
+{% block kpis %}
+<div class="kpis">
+  <div class="kpi"><div class="k">Time in traced code</div><div class="v">{{ fmt_ms(a.total_self_ms) }}</div>
+    <div class="s">measurement overhead subtracted</div></div>
+  <div class="kpi"><div class="k">Function calls</div><div class="v">{{ "{:,}".format(a.events // 2) }}</div>
+    <div class="s">across {{ a.functions_shown }} functions</div></div>
+  <div class="kpi"><div class="k">Computing vs waiting</div><div class="v">{{ "%.0f"|format(cpu_pct) }}% CPU</div>
+    <div class="meter"><i style="width:{{ cpu_pct }}%;background:#257de0"></i><i style="width:{{ 100 - cpu_pct }}%;background:#d9dce2"></i></div></div>
+  <div class="kpi"><div class="k">Findings</div><div class="v">{{ a.findings|length }}</div>
+    <div class="s">{{ high }} high &middot; {{ a.findings|length - high }} medium</div></div>
+</div>
+{% if a.events_overflow %}<section><div class="warn">The trace buffer filled up during this run, so later activity is
+  missing. Reduce the workload or raise <code>MAX_EVENTS</code> in <code>calltrace.c</code> for a complete trace.</div></section>{% endif %}
+{% endblock %}
 
-  .kpis { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-top:-56px; }
-  .kpi { background:var(--surface); border-radius:var(--radius); box-shadow:var(--shadow); padding:18px 20px; }
-  .kpi .k { font-size:12.5px; color:var(--ink-2); font-weight:600; }
-  .kpi .v { font-size:28px; font-weight:700; margin-top:2px; font-variant-numeric:tabular-nums; letter-spacing:-.01em; }
-  .kpi .s { font-size:12.5px; color:var(--ink-3); margin-top:2px; }
-  .meter { height:6px; border-radius:99px; background:#eceef2; margin-top:10px; overflow:hidden; display:flex; }
-  .meter i { display:block; height:100%; }
-
-  section { margin-top:40px; }
-  .sh { display:flex; align-items:baseline; justify-content:space-between; gap:16px; margin-bottom:14px; }
-  .sh h2 { font-size:21px; margin:0; letter-spacing:-.01em; }
-  .sh .note { color:var(--ink-3); font-size:13px; }
-
-  .findings { display:grid; grid-template-columns:repeat(2,1fr); gap:14px; }
-  .finding { background:var(--surface); border-radius:var(--radius); box-shadow:var(--shadow); padding:18px 20px 16px;
-             border-top:4px solid var(--ink-3); }
-  .finding.high { border-top-color:var(--critical); } .finding.medium { border-top-color:var(--serious); }
-  .finding .top { display:flex; justify-content:space-between; align-items:center; gap:10px; }
-  .finding .kind { font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--ink-2); }
-  .chip { font-size:11.5px; font-weight:700; padding:3px 9px; border-radius:99px; background:#f1f2f4; color:var(--ink-2); }
-  .chip.high { background:#fde8e8; color:#a82424; } .chip.medium { background:#fdeee6; color:#a3501f; }
-  .finding .fn { display:flex; align-items:center; gap:8px; margin-top:10px; font-family:var(--mono); font-size:14.5px; font-weight:600; }
-  .dot { width:11px; height:11px; border-radius:3px; flex:none; display:inline-block; }
-  .finding .metric { font-size:24px; font-weight:700; margin:4px 0 6px; letter-spacing:-.01em; }
-  .finding p { margin:0; color:var(--ink-2); font-size:14px; }
-  .finding .loc { margin-top:10px; font-family:var(--mono); font-size:12px; color:var(--ink-3); }
-
-  .card { background:var(--surface); border-radius:var(--radius); box-shadow:var(--shadow); padding:22px 26px; }
-  .ai { border-left:4px solid var(--blue); }
-  .ai h2 { font-size:15px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-2); margin:18px 0 6px; }
-  .ai h2:first-child { margin-top:0; }
-  .ai p, .ai li { font-size:15px; } .ai ul, .ai ol { padding-left:22px; margin:6px 0; } .ai li { margin:4px 0; }
-  .badge { font-size:11.5px; font-weight:700; padding:3px 10px; border-radius:99px; background:#e8f1fd; color:#1b5fb3; }
-  .badge.off { background:#f1f2f4; color:var(--ink-2); }
-
-  .chart { margin-top:16px; }
-  .chart h3 { font-size:16.5px; margin:0 0 2px; }
-  .chart .how { color:var(--ink-2); font-size:13.5px; margin:0 0 16px; }
-  .chart .how b { color:var(--ink); font-weight:600; }
-  .scroll { overflow-x:auto; } .scroll svg { min-width:680px; }
-
-  details.card { padding:0; }
-  details summary { cursor:pointer; padding:18px 26px; font-weight:600; list-style:none; display:flex; justify-content:space-between; }
-  details summary::after { content:"Show"; color:var(--blue); font-size:13.5px; }
-  details[open] summary::after { content:"Hide"; }
-  details .inner { padding:0 26px 22px; overflow-x:auto; }
-  table { width:100%; border-collapse:collapse; font-size:13.5px; }
-  th { text-align:left; font-weight:600; color:var(--ink-3); font-size:11.5px; text-transform:uppercase; letter-spacing:.05em; padding:8px 10px; border-bottom:1px solid var(--line); }
-  td { padding:9px 10px; border-bottom:1px solid var(--line); }
-  th.n, td.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
-  td .fnc { display:flex; align-items:center; gap:8px; font-family:var(--mono); font-weight:600; }
-  .warn { background:#fff6e5; border:1px solid #f4cf8e; color:#7a5310; border-radius:12px; padding:12px 16px; font-size:14px; }
-
-  footer { margin:48px 0 40px; color:var(--ink-2); font-size:13px; }
-  footer h4 { margin:0 0 6px; color:var(--ink); font-size:14px; }
-  footer ul { margin:6px 0 0; padding-left:18px; } footer li { margin:3px 0; }
-
-  .tt { position:fixed; pointer-events:none; z-index:50; background:#12151d; color:#fff; font-size:12.5px; line-height:1.4;
-        padding:7px 10px; border-radius:8px; max-width:320px; opacity:0; transition:opacity .08s; box-shadow:0 6px 20px rgba(0,0,0,.25); }
-  svg .tip { cursor:default; transition:opacity .1s; } svg .tip:hover { opacity:.82; }
-
-  @media (max-width:820px) { .kpis { grid-template-columns:repeat(2,1fr); } .findings { grid-template-columns:1fr; } .hero h1 { font-size:27px; } }
-  @media print { .hero { padding-bottom:40px; } .kpis { margin-top:16px; } .card, .finding, .kpi { box-shadow:none; border:1px solid var(--line); } }
-</style>
-</head>
-<body>
-
-<header class="hero">
-  <div class="wrap">
-    <div class="eyebrow">DiagnostIQ Trace &middot; function-level profile</div>
-    <h1>What slows down <code>{{ a.program }}</code></h1>
-    <div class="meta">{{ "{:,}".format(a.events) }} function calls recorded in {{ "%.2f"|format(a.duration_s) }} s
-      &middot; {{ a.functions_shown }} functions{% if a.functions_hidden %} ({{ a.functions_hidden }} system functions hidden){% endif %}
-      &middot; generated {{ generated }}</div>
-    <div class="verdict">
-      {% if lead %}<span class="tag">Main issue</span>
-      <p><b>{{ lead.title }}</b> in <code>{{ lead.function }}</code> &mdash; {{ lead.metric }}.</p>
-      {% else %}<span class="tag ok">Healthy</span><p>No significant problems were found in this run.</p>{% endif %}
+{% block body %}
+<section>
+  <div class="sh"><h2>Findings</h2><span class="note">each function keeps the same colour in every chart</span></div>
+  <div class="findings">
+    {% for f in a.findings %}
+    <div class="finding {{ f.severity }}">
+      <div class="top"><span class="kind">{{ f.title }}</span><span class="chip {{ f.severity }}">{{ f.severity|capitalize }}</span></div>
+      <div class="fn"><span class="dot" style="background:{{ f.color }}"></span>{{ f.function }}</div>
+      <div class="metric">{{ f.metric }}</div>
+      <p>{{ f.text }}</p>
+      <div class="loc">{{ f.location }}</div>
     </div>
+    {% else %}<div class="card">No notable findings.</div>{% endfor %}
   </div>
-</header>
+</section>
 
-<main class="wrap">
-  <div class="kpis">
-    <div class="kpi"><div class="k">Time in traced code</div><div class="v">{{ fmt_ms(a.total_self_ms) }}</div>
-      <div class="s">overhead already subtracted</div></div>
-    <div class="kpi"><div class="k">Function calls</div><div class="v">{{ "{:,}".format(a.events // 2) }}</div>
-      <div class="s">across {{ a.functions_shown }} functions</div></div>
-    <div class="kpi"><div class="k">Computing vs waiting</div><div class="v">{{ "%.0f"|format(cpu_pct) }}% CPU</div>
-      <div class="meter"><i style="width:{{ cpu_pct }}%;background:#257de0"></i><i style="width:{{ 100 - cpu_pct }}%;background:#d9dce2"></i></div></div>
-    <div class="kpi"><div class="k">Findings</div><div class="v">{{ a.findings|length }}</div>
-      <div class="s">{{ high }} high &middot; {{ a.findings|length - high }} medium</div></div>
+<section>
+  <div class="sh"><h2>AI analysis</h2>{% if ai_used %}<span class="badge">AI-written{% if model %} &middot; {{ model }}{% endif %}</span>{% else %}<span class="badge off">facts only &middot; AI unavailable</span>{% endif %}</div>
+  <div class="card ai">{{ narrative | safe }}</div>
+</section>
+
+<section>
+  <div class="sh"><h2>Charts</h2><span class="note">hover any bar or bubble for exact numbers</span></div>
+
+  <div class="card chart">
+    <h3>Where the time went</h3>
+    <p class="how">The whole bar is the program's run. <b>Each coloured block is one function's own time</b> &mdash; the wider the block, the more time it took.</p>
+    <div class="scroll">{{ charts.share | safe }}</div>
   </div>
 
-  {% if a.events_overflow %}<section><div class="warn">The trace buffer filled up during this run, so later activity is
-    missing. Reduce the workload or raise <code>MAX_EVENTS</code> in <code>calltrace.c</code> for a complete trace.</div></section>{% endif %}
+  {% if charts.mode %}<div class="card chart">
+    <h3>Computing or waiting?</h3>
+    <p class="how"><b>Solid = the CPU was working. Striped = the function was waiting</b> (sleep, disk, network or a lock).
+      A mostly striped bar means faster code won't help &mdash; the wait itself has to go.</p>
+    <div class="scroll">{{ charts.mode | safe }}</div>
+  </div>{% endif %}
 
-  <section>
-    <div class="sh"><h2>Findings</h2><span class="note">colour of each function is the same in every chart</span></div>
-    <div class="findings">
-      {% for f in a.findings %}
-      <div class="finding {{ f.severity }}">
-        <div class="top"><span class="kind">{{ f.title }}</span><span class="chip {{ f.severity }}">{{ f.severity|capitalize }}</span></div>
-        <div class="fn"><span class="dot" style="background:{{ f.color }}"></span>{{ f.function }}</div>
-        <div class="metric">{{ f.metric }}</div>
-        <p>{{ f.text }}</p>
-        <div class="loc">{{ f.location }}</div>
-      </div>
-      {% else %}<div class="card">No notable findings.</div>{% endfor %}
+  {% if charts.bubble %}<div class="card chart">
+    <h3>How often vs how slow</h3>
+    <p class="how">Each bubble is a function; <b>bigger bubble = more total time</b>. Top-left functions are slow each time they run;
+      bottom-right functions are cheap but called a huge number of times.</p>
+    <div class="scroll">{{ charts.bubble | safe }}</div>
+  </div>{% endif %}
+
+  {% if charts.memory %}<div class="card chart">
+    <h3>Memory: allocated vs given back</h3>
+    <p class="how">Each bar is memory a function allocated. <b>Red stripes = memory that was never freed</b> &mdash; a possible leak.</p>
+    <div class="scroll">{{ charts.memory | safe }}</div>
+  </div>{% endif %}
+
+  {% if charts.tree %}<div class="card chart">
+    <h3>Call tree</h3>
+    <p class="how">Read top to bottom: <b>the top bar is the whole run, and each row shows what the row above called.</b>
+      Width is the time including everything called below. Recursion is folded into one bar marked &times;N.</p>
+    <div class="scroll">{{ charts.tree | safe }}</div>
+  </div>{% endif %}
+</section>
+
+<section>
+  <details class="card">
+    <summary>All functions ({{ a.functions|length }})</summary>
+    <div class="inner">
+      <table>
+        <thead><tr><th>Function</th><th class="n">Calls</th><th class="n">Self</th><th class="n">On CPU</th><th class="n">Waiting</th>
+          <th class="n">Per call</th><th class="n">Inclusive</th><th class="n">Allocated</th><th class="n">Freed</th><th>Location</th></tr></thead>
+        <tbody>
+        {% for f in a.functions %}
+          <tr><td><span class="fnc"><span class="dot" style="background:{{ f.color }}"></span>{{ f.name }}{% if f.rec %} <span class="chip">&times;{{ f.rec }}</span>{% endif %}</span></td>
+            <td class="n">{{ "{:,}".format(f.count) }}</td><td class="n">{{ f.self_fmt }}</td><td class="n">{{ f.cpu_fmt }}</td>
+            <td class="n">{{ f.wait_fmt }}</td><td class="n">{{ f.avg_fmt }}</td><td class="n">{{ f.incl_fmt }}</td>
+            <td class="n">{{ f.alloc_fmt }}</td><td class="n">{{ f.freed_fmt }}</td><td class="mono muted">{{ f.file }}:{{ f.line }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
     </div>
-  </section>
+  </details>
+</section>
+{% endblock %}
 
-  <section>
-    <div class="sh"><h2>AI analysis</h2>{% if ai_used %}<span class="badge">AI-written{% if model %} &middot; {{ model }}{% endif %}</span>{% else %}<span class="badge off">facts only &middot; AI unavailable</span>{% endif %}</div>
-    <div class="card ai">{{ narrative | safe }}</div>
-  </section>
-
-  <section>
-    <div class="sh"><h2>Charts</h2><span class="note">hover any bar or bubble for exact numbers</span></div>
-
-    <div class="card chart">
-      <h3>Where the time went</h3>
-      <p class="how">The whole bar is the program's run. <b>Each coloured block is one function's own time</b> &mdash; the wider the block, the more time it took.</p>
-      <div class="scroll">{{ charts.share | safe }}</div>
-    </div>
-
-    {% if charts.mode %}<div class="card chart">
-      <h3>Computing or waiting?</h3>
-      <p class="how"><b>Solid = the CPU was working. Striped = the function was waiting</b> (sleep, disk, network or a lock).
-        A mostly striped bar means faster code won't help &mdash; the wait itself has to go.</p>
-      <div class="scroll">{{ charts.mode | safe }}</div>
-    </div>{% endif %}
-
-    {% if charts.bubble %}<div class="card chart">
-      <h3>How often vs how slow</h3>
-      <p class="how">Each bubble is a function; <b>bigger bubble = more total time</b>. Top-left functions are slow each time they run;
-        bottom-right functions are cheap but called a huge number of times.</p>
-      <div class="scroll">{{ charts.bubble | safe }}</div>
-    </div>{% endif %}
-
-    {% if charts.memory %}<div class="card chart">
-      <h3>Memory: allocated vs given back</h3>
-      <p class="how">Each bar is memory a function allocated. <b>Red stripes = memory that was never freed</b> &mdash; a possible leak.</p>
-      <div class="scroll">{{ charts.memory | safe }}</div>
-    </div>{% endif %}
-
-    {% if charts.tree %}<div class="card chart">
-      <h3>Call tree</h3>
-      <p class="how">Read top to bottom: <b>the top bar is the whole run, and each row shows what the row above called.</b>
-        Width is the time including everything called below. Recursion is folded into one bar marked &times;N.</p>
-      <div class="scroll">{{ charts.tree | safe }}</div>
-    </div>{% endif %}
-  </section>
-
-  <section>
-    <details class="card">
-      <summary>All functions ({{ a.functions|length }})</summary>
-      <div class="inner">
-        <table>
-          <thead><tr><th>Function</th><th class="n">Calls</th><th class="n">Self</th><th class="n">On CPU</th><th class="n">Waiting</th>
-            <th class="n">Per call</th><th class="n">Inclusive</th><th class="n">Allocated</th><th class="n">Freed</th><th>Location</th></tr></thead>
-          <tbody>
-          {% for f in a.functions %}
-            <tr><td><span class="fnc"><span class="dot" style="background:{{ f.color }}"></span>{{ f.name }}{% if f.rec %} <span class="chip">&times;{{ f.rec }}</span>{% endif %}</span></td>
-              <td class="n">{{ "{:,}".format(f.count) }}</td><td class="n">{{ f.self_fmt }}</td><td class="n">{{ f.cpu_fmt }}</td>
-              <td class="n">{{ f.wait_fmt }}</td><td class="n">{{ f.avg_fmt }}</td><td class="n">{{ f.incl_fmt }}</td>
-              <td class="n">{{ f.alloc_fmt }}</td><td class="n">{{ f.freed_fmt }}</td><td class="mono" style="color:var(--ink-3)">{{ f.file }}:{{ f.line }}</td></tr>
-          {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </details>
-  </section>
-
-  <footer>
-    <h4>How this was measured</h4>
-    <p>The program was compiled with <code>-finstrument-functions</code>, so the DiagnostIQ library runs on every function
-      entry and exit. It records a high-resolution timestamp, the thread's CPU time and every <code>malloc</code>/<code>free</code>,
-      then resolves function names and line numbers from the program's debug symbols.</p>
-    <ul>
-      <li><b>Self-time</b> is time in a function's own code; <b>inclusive</b> adds everything it calls (counted once for recursive functions).</li>
-      <li>The cost of measuring{% if a.overhead_ns_per_event %} (about {{ "%.0f"|format(a.overhead_ns_per_event) }} ns per call){% endif %} is measured at start-up and subtracted.</li>
-      <li>CPU time comes from Windows' per-thread counters, which update roughly every 15&nbsp;ms, so CPU figures for very short functions are approximate.</li>
-    </ul>
-  </footer>
-</main>
-
-<div class="tt" id="tt"></div>
-<script>
-  (function () {
-    var tt = document.getElementById("tt");
-    document.querySelectorAll("svg .tip > title").forEach(function (t) { t.remove(); });
-    document.addEventListener("mousemove", function (e) {
-      var el = e.target.closest ? e.target.closest(".tip") : null;
-      if (!el) { tt.style.opacity = 0; return; }
-      tt.textContent = el.getAttribute("data-tip");
-      var x = e.clientX + 14, y = e.clientY + 14;
-      if (x + 330 > window.innerWidth) x = e.clientX - 330;
-      tt.style.left = x + "px"; tt.style.top = y + "px"; tt.style.opacity = 1;
-    });
-  })();
-</script>
-</body>
-</html>
+{% block footer %}
+<h4>How this was measured</h4>
+<p>The program was compiled with <code>-finstrument-functions</code>, so the DiagnostIQ library runs on every function
+  entry and exit. It records a high-resolution timestamp, the thread's CPU cycles and every <code>malloc</code>/<code>free</code>,
+  then resolves function names and line numbers from the program's debug symbols.</p>
+<ul>
+  <li><b>Self-time</b> is time in a function's own code; <b>inclusive</b> adds everything it calls (counted once for recursive functions).</li>
+  <li>The cost of measuring{% if a.overhead_ns_per_event %} (about {{ "%.0f"|format(a.overhead_ns_per_event) }} ns per call){% endif %} is measured at start-up and subtracted.</li>
+  <li>CPU time comes from the thread's cycle counter{% if a.cycles_per_second %} (calibrated at start-up to {{ "%.2f"|format(a.cycles_per_second / 1e9) }} GHz){% endif %}, so even short functions are measured precisely. Time spent off the CPU counts as waiting.</li>
+</ul>
+{% endblock %}

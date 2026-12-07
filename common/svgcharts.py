@@ -264,3 +264,176 @@ def icicle(roots, color_of, fmt, label="Call tree"):
             txt = f"{nice}  {fmt(n['incl'])}"
             body.append(f'<text x="{x + 9:.1f}" y="{y + 18}" font-size="12.5" font-weight="600" fill="{text_on(c)}" pointer-events="none">{_e(_trunc(txt, w - 16, 7))}</text>')
     return _svg(W, (depth_max[0] + 1) * ROW, "".join(body), label)
+
+
+def nice_max(v):
+    if v <= 0:
+        return 1.0
+    exp = math.floor(math.log10(v))
+    base = v / 10 ** exp
+    for step in (1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10):
+        if base <= step:
+            return step * 10 ** exp
+    return 10 ** (exp + 1)
+
+
+def line_chart(xs, series, y_fmt, x_fmt, markers=None, bands=None, label="Line chart", height=230, x_label=None):
+    vals = [v for _, ys, _ in series for v in ys if v is not None]
+    if not xs or not vals:
+        return None
+    items = [(n, c, "line") for n, _, c in series] + ([("anomaly", CRITICAL, "dot")] if markers else [])
+    legend_h = 24 if len(items) > 1 else 0
+    W = 900
+    px0, px1 = 64, 884
+    py0 = legend_h + (22 if bands else 8)
+    py1 = py0 + height
+    H = py1 + (44 if x_label else 26)
+    x_lo, x_hi = min(xs), max(xs)
+    if x_hi == x_lo:
+        x_hi = x_lo + 1
+    y_hi = nice_max(max(vals) * 1.08)
+
+    def X(v):
+        return px0 + (v - x_lo) / (x_hi - x_lo) * (px1 - px0)
+
+    def Y(v):
+        return py1 - (v / y_hi) * (py1 - py0)
+
+    body = []
+    step = (px1 - px0) / max(len(xs) - 1, 1)
+    for i, xv in enumerate(xs):
+        parts = [x_fmt(xv)]
+        for name, ys, _ in series:
+            parts.append(f"{name}: {y_fmt(ys[i]) if ys[i] is not None else 'no data'}")
+        body.append(f'<rect class="tip hit" x="{X(xv) - step / 2:.1f}" y="{py0}" width="{step:.1f}" height="{py1 - py0}" '
+                    f'fill="transparent" data-tip="{_e(chr(10).join(parts))}"/>')
+    for b0, b1, blabel in bands or []:
+        a, b = X(max(b0, x_lo)), X(min(b1, x_hi))
+        if b <= a:
+            continue
+        body.append(f'<rect x="{a:.1f}" y="{py0}" width="{b - a:.1f}" height="{py1 - py0}" fill="#eef0f4" pointer-events="none"/>')
+        body.append(f'<text x="{(a + b) / 2:.1f}" y="{py0 - 7}" font-size="11.5" fill="{INK_2}" text-anchor="middle">{_e(blabel)}</text>')
+    for i in range(5):
+        v = y_hi * i / 4
+        y = Y(v)
+        body.append(f'<line x1="{px0}" y1="{y:.1f}" x2="{px1}" y2="{y:.1f}" stroke="{GRID if i else AXIS}" stroke-width="1" pointer-events="none"/>')
+        body.append(f'<text x="{px0 - 8}" y="{y + 4:.1f}" font-size="11.5" fill="{INK_2}" text-anchor="end">{_e(y_fmt(v))}</text>')
+    raw = (x_hi - x_lo) / 9
+    mag = 10 ** math.floor(math.log10(raw)) if raw > 0 else 1
+    xstep = next((m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw), 10 * mag)
+    v = math.floor(x_lo / xstep) * xstep
+    while v <= x_hi + 1e-9:
+        if v < x_lo - 1e-9:
+            v += xstep
+            continue
+        body.append(f'<text x="{X(v):.1f}" y="{py1 + 17}" font-size="11.5" fill="{INK_2}" text-anchor="middle">{_e(x_fmt(v))}</text>')
+        v += xstep
+    if x_label:
+        body.append(f'<text x="{(px0 + px1) / 2:.0f}" y="{H - 6}" font-size="12" fill="{INK_2}" text-anchor="middle">{_e(x_label)}</text>')
+    for name, ys, c in series:
+        seg = []
+        for xv, yv in list(zip(xs, ys)) + [(None, None)]:
+            if yv is None:
+                if len(seg) > 1:
+                    body.append(f'<polyline points="{" ".join(seg)}" fill="none" stroke="{c}" stroke-width="2" '
+                                f'stroke-linejoin="round" stroke-linecap="round" pointer-events="none"/>')
+                seg = []
+                continue
+            seg.append(f"{X(xv):.1f},{Y(yv):.1f}")
+    for mx, my, mtip in markers or []:
+        if my is None:
+            continue
+        body.append(f'<circle cx="{X(mx):.1f}" cy="{Y(my):.1f}" r="5" fill="{CRITICAL}" stroke="#ffffff" stroke-width="2"'
+                    f'{_tip(mtip)}><title>{_e(mtip)}</title></circle>')
+    if legend_h:
+        lx = px1
+        for name, c, kind in reversed(items):
+            lx -= 22 + len(name) * 6.8 + 14
+            if kind == "line":
+                body.append(f'<line x1="{lx:.0f}" y1="8" x2="{lx + 14:.0f}" y2="8" stroke="{c}" stroke-width="2.5" stroke-linecap="round"/>')
+            else:
+                body.append(f'<circle cx="{lx + 7:.0f}" cy="8" r="4.5" fill="{c}" stroke="#fff" stroke-width="1.5"/>')
+            body.append(f'<text x="{lx + 20:.0f}" y="12" font-size="12" fill="{INK_2}">{_e(name)}</text>')
+    return _svg(W, H, "".join(body), label)
+
+
+def columns(xs, ys, color, y_fmt, x_fmt, label="Columns", height=200, x_label=None):
+    if not xs:
+        return None
+    W, H = 900, height
+    px0, px1, py0 = 64, 884, 12
+    py1 = H - (40 if x_label else 26)
+    y_hi = nice_max(max(ys + [1]) * 1.08)
+    n = len(xs)
+    slot = (px1 - px0) / n
+    bw = max(min(slot - 2, 26), 1)
+    body = []
+    for i in range(5):
+        v = y_hi * i / 4
+        y = py1 - v / y_hi * (py1 - py0)
+        body.append(f'<line x1="{px0}" y1="{y:.1f}" x2="{px1}" y2="{y:.1f}" stroke="{GRID if i else AXIS}" stroke-width="1"/>')
+        body.append(f'<text x="{px0 - 8}" y="{y + 4:.1f}" font-size="11.5" fill="{INK_2}" text-anchor="end">{_e(y_fmt(v))}</text>')
+    every = max(1, n // 10)
+    for i, (xv, yv) in enumerate(zip(xs, ys)):
+        cx = px0 + slot * i + slot / 2
+        h = yv / y_hi * (py1 - py0)
+        tip = f"{x_fmt(xv)}: {y_fmt(yv)}"
+        if h > 0:
+            body.append(f'<rect x="{cx - bw / 2:.1f}" y="{py1 - h:.1f}" width="{bw:.1f}" height="{h:.1f}" rx="{min(3, bw / 2):.1f}" fill="{color}"/>')
+        body.append(f'<rect class="tip hit" x="{cx - slot / 2:.1f}" y="{py0}" width="{slot:.1f}" height="{py1 - py0}" fill="transparent" data-tip="{_e(tip)}"/>')
+        if i % every == 0:
+            body.append(f'<text x="{cx:.1f}" y="{py1 + 17}" font-size="11.5" fill="{INK_2}" text-anchor="middle">{_e(x_fmt(xv))}</text>')
+    if x_label:
+        body.append(f'<text x="{(px0 + px1) / 2:.0f}" y="{H - 6}" font-size="12" fill="{INK_2}" text-anchor="middle">{_e(x_label)}</text>')
+    return _svg(W, H, "".join(body), label)
+
+
+SEVERITY_FILL = {"high": CRITICAL, "medium": "#f18a59", "low": "#c2c2c2", "info": "#257de0"}
+
+
+def event_strip(duration, events, bands=None, x_fmt=lambda v: f"{v:.0f}s", label="Session overview"):
+    if duration <= 0:
+        return None
+    W = 900
+    px0, px1 = 64, 884
+    band_y, band_h = 22, 26
+    ev_y, ev_h = band_y + band_h + 10, 30
+    axis_y = ev_y + ev_h + 6
+    H = axis_y + 26
+
+    def X(v):
+        return px0 + max(0.0, min(v, duration)) / duration * (px1 - px0)
+
+    body = [f'<text x="{px0 - 10}" y="{band_y + 17}" font-size="12" fill="{INK_2}" text-anchor="end">tests</text>',
+            f'<text x="{px0 - 10}" y="{ev_y + 20}" font-size="12" fill="{INK_2}" text-anchor="end">incidents</text>',
+            f'<rect x="{px0}" y="{band_y}" width="{px1 - px0}" height="{band_h}" rx="6" fill="#f4f5f7"/>',
+            f'<rect x="{px0}" y="{ev_y}" width="{px1 - px0}" height="{ev_h}" rx="6" fill="#f4f5f7"/>']
+    for b0, b1, blabel in bands or []:
+        a, b = X(b0), X(b1)
+        w = max(b - a, 3)
+        tip = f"test event: {blabel} ({x_fmt(b0)}–{x_fmt(b1)})"
+        body.append(f'<rect x="{a:.1f}" y="{band_y}" width="{w:.1f}" height="{band_h}" rx="5" fill="#d9dce2"{_tip(tip)}><title>{_e(tip)}</title></rect>')
+        if w > 40:
+            body.append(f'<text x="{a + w / 2:.1f}" y="{band_y + 17}" font-size="11.5" fill="#3d4451" text-anchor="middle" pointer-events="none">{_e(_trunc(blabel, w - 6))}</text>')
+    for e in events:
+        a, b = X(e["start"]), X(e["end"])
+        w = max(b - a, 6)
+        c = SEVERITY_FILL.get(e.get("severity"), INK_2)
+        body.append(f'<rect x="{a - (w - (b - a)) / 2:.1f}" y="{ev_y + 3}" width="{w:.1f}" height="{ev_h - 6}" rx="4" fill="{c}"'
+                    f'{_tip(e["tip"])}><title>{_e(e["tip"])}</title></rect>')
+        if w > 26:
+            body.append(f'<text x="{a - (w - (b - a)) / 2 + w / 2:.1f}" y="{ev_y + 19}" font-size="11" font-weight="700" fill="#ffffff" '
+                        f'text-anchor="middle" pointer-events="none">#{e["id"]}</text>')
+    raw = duration / 8
+    mag = 10 ** math.floor(math.log10(raw)) if raw > 0 else 1
+    step = next((m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw), 10 * mag)
+    v = 0.0
+    while v <= duration + 1e-9:
+        body.append(f'<text x="{X(v):.1f}" y="{axis_y + 14}" font-size="11.5" fill="{INK_2}" text-anchor="middle">{_e(x_fmt(v))}</text>')
+        v += step
+    lx = px1
+    for name, c in (("medium", SEVERITY_FILL["medium"]), ("high", CRITICAL)):
+        lx -= 22 + len(name) * 6.8 + 12
+        body.append(f'<rect x="{lx:.0f}" y="2" width="12" height="12" rx="3" fill="{c}"/>'
+                    f'<text x="{lx + 18:.0f}" y="12" font-size="12" fill="{INK_2}">{name}</text>')
+    return _svg(W, H, "".join(body), label)

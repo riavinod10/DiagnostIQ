@@ -184,7 +184,8 @@ def main():
 
     lead = a["findings"][0] if a["findings"] else None
     cpu_pct = a["total_cpu_ms"] / a["total_self_ms"] * 100 if a["total_self_ms"] else 0
-    env = Environment(loader=FileSystemLoader(TEMPLATES_DIR), autoescape=select_autoescape(["html"]))
+    env = Environment(loader=FileSystemLoader([TEMPLATES_DIR, HERE.parent / "common" / "templates"]),
+                      autoescape=select_autoescape(["html"]))
     html = env.get_template("report_calls.html").render(
         a=a, lead=lead, cpu_pct=cpu_pct, charts=charts, narrative=narr, ai_used=ai_used,
         model=os.getenv("OLLAMA_MODEL", "") if os.getenv("LLM_PROVIDER", "ollama") == "ollama" else os.getenv("LLM_MODEL", ""),

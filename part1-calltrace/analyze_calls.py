@@ -130,6 +130,7 @@ def analyze(data):
         "events_overflow": data.get("events_overflow", False),
         "overhead_ns_per_event": data.get("overhead_ns_per_event"),
         "estimated_overhead_ms": data.get("estimated_overhead_ms"),
+        "cycles_per_second": data.get("cycles_per_second"),
         "functions_shown": data["functions_shown"],
         "functions_hidden": data["functions_hidden"],
         "total_self_ms": round(total_self, 3),

@@ -43,49 +43,65 @@ def summarize(data):
 
     findings = []
 
+    def fms(v):
+        return f"{v / 1000:.1f} s" if v >= 1000 else (f"{v:.1f} ms" if v >= 1 else f"{v * 1000:.0f} \u00b5s")
+
     busy_share = work_ms / (work_ms + wait_ms) * 100 if (work_ms + wait_ms) else 0
     if wait and wait_ms > work_ms * 3:
-        findings.append({"kind": "wait_bound", "severity": "info",
-                         "text": f"The app spent most of its time waiting or idle ({wait_ms:.0f} ms waiting vs "
-                                 f"{work_ms:.1f} ms of active system calls). It is limited by waiting for input or events, "
-                                 f"not by CPU work."})
+        waiter = max(wait, key=lambda x: x["total_ms"])
+        findings.append({"kind": "wait_bound", "title": "Mostly idle", "severity": "info", "function": waiter["name"],
+                         "location": CATEGORY_LABEL["wait"], "metric": f"{100 - busy_share:.0f}% of time waiting",
+                         "text": f"The app spent {fms(wait_ms)} waiting for input or events (mostly in {waiter['name']}) and only "
+                                 f"{fms(work_ms)} doing system work. Waiting like this is normal for an app nobody is using; "
+                                 f"it is not a performance problem."})
 
     if by_time:
         top = by_time[0]
         share = top["total_ms"] / work_ms * 100 if work_ms else 0
         if share >= 40:
-            findings.append({"kind": "time_hotspot", "severity": "high" if share >= 60 else "medium",
-                             "text": f"{top['name']} ({CATEGORY_LABEL[top['category']]}) accounts for {share:.0f}% of active "
-                                     f"system-call time ({top['total_ms']:.1f} ms over {top['count']} calls)."})
+            run_share = top["total_ms"] / (duration * 1000) * 100
+            sev = "info" if run_share < 2 else ("high" if share >= 60 and run_share >= 10 else "medium")
+            findings.append({"kind": "time_hotspot", "title": "Busiest call", "severity": sev,
+                             "function": top["name"], "location": CATEGORY_LABEL[top["category"]],
+                             "metric": f"{share:.0f}% of active time",
+                             "text": f"{top['name']} took {fms(top['total_ms'])} over {top['count']:,} calls "
+                                     f"({top['avg_ms'] * 1000:.0f} \u00b5s each on average), {run_share:.1f}% of the whole session. "
+                                     + ("That is too small to notice." if sev == "info" else
+                                        "If the app feels slow, this is the first Windows call to look at.")})
 
     for a in by_count[:8]:
-        if a["count"] >= 500 and a["avg_ms"] < 0.05:
-            findings.append({"kind": "chatty", "severity": "medium",
-                             "text": f"{a['name']} was called {a['count']} times ({a['calls_per_s']:.0f}/s) but each call is "
-                                     f"tiny ({a['avg_ms'] * 1000:.1f} µs). High call volume like this is a common, cheap "
-                                     f"way to lose performance; batching or caching these calls would help."})
+        if a["count"] >= 2000 and a["calls_per_s"] >= 100 and a["avg_ms"] < 0.05:
+            findings.append({"kind": "chatty", "title": "Chatty call", "severity": "medium", "function": a["name"],
+                             "location": CATEGORY_LABEL[a["category"]], "metric": f"{a['calls_per_s']:.0f} calls/s",
+                             "text": f"Called {a['count']:,} times ({a['avg_ms'] * 1000:.1f} \u00b5s each). Each call is cheap, "
+                                     f"but the volume adds up; batching or caching these calls would help."})
             break
 
     for a in slowest_single[:5]:
         if a["max_ms"] >= 50 and a["max_ms"] > a["avg_ms"] * 10:
-            arg = f" (slowest involved {a['slowest_arg']})" if a.get("slowest_arg") else ""
-            findings.append({"kind": "slow_outlier", "severity": "medium",
-                             "text": f"One {a['name']} call took {a['max_ms']:.0f} ms, far above its {a['avg_ms']:.2f} ms "
-                                     f"average{arg}. A single slow call like this can cause a visible stall."})
+            arg = f" The slowest call involved {a['slowest_arg']}." if a.get("slowest_arg") else ""
+            findings.append({"kind": "slow_outlier", "title": "Slow single call", "severity": "medium", "function": a["name"],
+                             "location": CATEGORY_LABEL[a["category"]], "metric": f"{fms(a['max_ms'])} once",
+                             "text": f"One call took {fms(a['max_ms'])}, far above its {fms(a['avg_ms'])} average.{arg} "
+                                     f"A single slow call like this can freeze the app for a moment."})
 
     total_fail = sum(a["failures"] for a in work)
     if total_fail:
         worst = max(work, key=lambda a: a["failures"])
         if worst["failures"] >= 10:
-            findings.append({"kind": "failures", "severity": "medium",
-                             "text": f"{worst['name']} failed {worst['failures']} times. Repeated failing calls often mean the "
-                                     f"app is probing for files or keys that do not exist, which wastes time."})
+            findings.append({"kind": "failures", "title": "Repeated failures", "severity": "medium", "function": worst["name"],
+                             "location": CATEGORY_LABEL[worst["category"]], "metric": f"{worst['failures']:,} failed calls",
+                             "text": "Repeated failing calls usually mean the app is looking for files or settings that do not "
+                                     "exist, which wastes time on every attempt."})
 
     for a in work:
         if a["category"] == "file" and a["bytes"] > 50 * 1024 * 1024:
-            findings.append({"kind": "heavy_io", "severity": "medium",
-                             "text": f"{a['name']} moved {a['bytes'] / 1048576:.0f} MB of data. Heavy file I/O can dominate "
-                                     f"wall-clock time even when CPU use is low."})
+            findings.append({"kind": "heavy_io", "title": "Heavy file I/O", "severity": "medium", "function": a["name"],
+                             "location": CATEGORY_LABEL["file"], "metric": f"{a['bytes'] / 1048576:.0f} MB moved",
+                             "text": "Large amounts of file data can dominate how long things take, even when the CPU is quiet."})
+
+    order = {"high": 0, "medium": 1, "info": 2}
+    findings.sort(key=lambda x: order.get(x["severity"], 3))
 
     hot = sorted(data.get("timeline", []), key=lambda t: -t["busy_ms"])[:1]
     busiest_second = hot[0] if hot and hot[0]["busy_ms"] > 0 else None

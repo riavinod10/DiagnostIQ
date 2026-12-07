@@ -69,19 +69,17 @@ static __declspec(thread) int t_in;
 static LARGE_INTEGER g_freq;
 static LONGLONG g_start;
 static LONGLONG g_ovh;
+static double g_cps = 1.0;
 static Func g_func[FUNC_SLOTS];
 static int g_nfunc;
 static Fold g_fold[FOLD_SLOTS];
 static int g_nfold;
 
-static LONGLONG thread_cpu_100ns(void)
+static LONGLONG thread_cycles(void)
 {
-    FILETIME c, e, k, u;
-    ULARGE_INTEGER ku, uu;
-    if (!GetThreadTimes(GetCurrentThread(), &c, &e, &k, &u)) return 0;
-    ku.LowPart = k.dwLowDateTime; ku.HighPart = k.dwHighDateTime;
-    uu.LowPart = u.dwLowDateTime; uu.HighPart = u.dwHighDateTime;
-    return (LONGLONG)(ku.QuadPart + uu.QuadPart);
+    ULONG64 c = 0;
+    QueryThreadCycleTime(GetCurrentThread(), &c);
+    return (LONGLONG)c;
 }
 
 static void rec(void *fn, int kind, LONGLONG bytes)
@@ -95,7 +93,7 @@ static void rec(void *fn, int kind, LONGLONG bytes)
         QueryPerformanceCounter(&now);
         g_ev[i].fn = fn;
         g_ev[i].t = now.QuadPart;
-        g_ev[i].cpu = (kind == EV_ENTER || kind == EV_EXIT) ? thread_cpu_100ns() : 0;
+        g_ev[i].cpu = (kind == EV_ENTER || kind == EV_EXIT) ? thread_cycles() : 0;
         g_ev[i].kind = kind;
         g_ev[i].bytes = bytes;
     }
@@ -147,6 +145,20 @@ void ct_start(void)
     g_nfunc = 0;
     g_nfold = 0;
     memset(g_func, 0, sizeof g_func);
+    {
+        LARGE_INTEGER a, b;
+        LONGLONG c0, c1;
+        volatile unsigned spin = 0;
+        QueryPerformanceCounter(&a);
+        c0 = thread_cycles();
+        do {
+            for (int k = 0; k < 20000; k++) spin += (unsigned)k;
+            QueryPerformanceCounter(&b);
+        } while ((b.QuadPart - a.QuadPart) < g_freq.QuadPart / 40);
+        c1 = thread_cycles();
+        g_cps = (double)(c1 - c0) / ((double)(b.QuadPart - a.QuadPart) / (double)g_freq.QuadPart);
+        if (g_cps < 1.0) g_cps = 1.0;
+    }
     InterlockedExchange(&g_active, 1);
     {
         LARGE_INTEGER a, b;
@@ -238,7 +250,7 @@ static const char *base_name(const char *path)
 }
 
 static double ms(LONGLONG t) { return (double)t * 1000.0 / (double)g_freq.QuadPart; }
-static double cpu_ms(LONGLONG t) { return (double)t / 10000.0; }
+static double cpu_ms(LONGLONG t) { return (double)t * 1000.0 / g_cps; }
 static LONGLONG pos(LONGLONG v) { return v < 0 ? 0 : v; }
 
 static int cmp_self(const void *a, const void *b)
@@ -365,8 +377,8 @@ void ct_stop(void)
             ovh_incl = g_ovh * (1 + 2 * fr->desc);
             self_adj = (incl - fr->child_incl) - ovh_self;
             incl_adj = incl - ovh_incl;
-            cpu_self_adj = (incl_cpu - fr->child_cpu) - ovh_self * 10000000 / g_freq.QuadPart;
-            cpu_incl_adj = incl_cpu - ovh_incl * 10000000 / g_freq.QuadPart;
+            cpu_self_adj = (incl_cpu - fr->child_cpu) - (LONGLONG)((double)ovh_self * g_cps / (double)g_freq.QuadPart);
+            cpu_incl_adj = incl_cpu - (LONGLONG)((double)ovh_incl * g_cps / (double)g_freq.QuadPart);
             fr->f->count++;
             fr->f->self += self_adj;
             fr->f->self_cpu += cpu_self_adj;
@@ -428,8 +440,8 @@ void ct_stop(void)
     json_str(out, prog);
     outf(out, ",\n  \"duration_s\": %.4f,\n  \"events\": %ld,\n  \"events_overflow\": %s,\n",
          dur, total, overflow ? "true" : "false");
-    outf(out, "  \"overhead_ns_per_event\": %.1f,\n  \"estimated_overhead_ms\": %.2f,\n",
-         (double)g_ovh * 1e9 / (double)g_freq.QuadPart, ms(g_ovh * total));
+    outf(out, "  \"overhead_ns_per_event\": %.1f,\n  \"estimated_overhead_ms\": %.2f,\n  \"cpu_clock\": \"thread cycle counter\",\n  \"cycles_per_second\": %.0f,\n",
+         (double)g_ovh * 1e9 / (double)g_freq.QuadPart, ms(g_ovh * total), g_cps);
     outf(out, "  \"functions_shown\": %d,\n  \"functions_hidden\": %d,\n  \"functions\": [\n", kept, hidden);
     for (j = 0; j < nf; j++) {
         Func *f = order[j];
