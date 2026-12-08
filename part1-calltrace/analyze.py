@@ -146,7 +146,8 @@ def main():
     if args.trace:
         trace_path = Path(args.trace)
     else:
-        files = sorted(OUT_DIR.glob("apitrace_*.json"), key=lambda p: p.stat().st_mtime)
+        files = sorted((f for f in OUT_DIR.glob("apitrace_*.json") if not f.stem.endswith("_analysis")),
+                       key=lambda p: p.stat().st_mtime)
         trace_path = files[-1] if files else None
     if not trace_path or not trace_path.exists():
         sys.exit("No apitrace JSON found. Run ct-attach.exe first.")

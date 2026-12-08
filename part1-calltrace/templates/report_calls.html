@@ -96,7 +96,7 @@
         <tbody>
         {% for f in a.functions %}
           <tr><td><span class="fnc"><span class="dot" style="background:{{ f.color }}"></span>{{ f.name }}{% if f.rec %} <span class="chip">&times;{{ f.rec }}</span>{% endif %}</span></td>
-            <td class="n">{{ "{:,}".format(f.count) }}</td><td class="n">{{ f.self_fmt }}</td><td class="n">{{ f.cpu_fmt }}</td>
+            <td class="n">{{ "{:,}".format(f.count) }}</td><td class="n">{% if f.approx %}&asymp; {% endif %}{{ f.self_fmt }}</td><td class="n">{% if f.approx %}&asymp; {% endif %}{{ f.cpu_fmt }}</td>
             <td class="n">{{ f.wait_fmt }}</td><td class="n">{{ f.avg_fmt }}</td><td class="n">{{ f.incl_fmt }}</td>
             <td class="n">{{ f.alloc_fmt }}</td><td class="n">{{ f.freed_fmt }}</td><td class="mono muted">{{ f.file }}:{{ f.line }}</td></tr>
         {% endfor %}
@@ -114,7 +114,8 @@
   then resolves function names and line numbers from the program's debug symbols.</p>
 <ul>
   <li><b>Self-time</b> is time in a function's own code; <b>inclusive</b> adds everything it calls (counted once for recursive functions).</li>
-  <li>The cost of measuring{% if a.overhead_ns_per_event %} (about {{ "%.0f"|format(a.overhead_ns_per_event) }} ns per call){% endif %} is measured at start-up and subtracted.</li>
-  <li>CPU time comes from the thread's cycle counter{% if a.cycles_per_second %} (calibrated at start-up to {{ "%.2f"|format(a.cycles_per_second / 1e9) }} GHz){% endif %}, so even short functions are measured precisely. Time spent off the CPU counts as waiting.</li>
+  <li>The cost of measuring{% if a.overhead_ns_per_event %} (about {{ "%.0f"|format(a.overhead_ns_per_event) }} ns per call on this machine){% endif %} is measured at start-up by timing 20,000 empty calls, and subtracted.
+    Functions marked <b>&asymp;</b> make calls shorter than that cost, so their times are estimates &mdash; their call counts are exact.</li>
+  <li>CPU time comes from the thread's cycle counter{% if a.cycles_per_second %} (calibrated at start-up to {{ "%.2f"|format(a.cycles_per_second / 1e9) }} GHz){% endif %}, which counts the CPU's actual work in nanoseconds. Time a function spends off the CPU counts as waiting.</li>
 </ul>
 {% endblock %}

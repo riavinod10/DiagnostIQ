@@ -108,7 +108,10 @@ def facts(a):
         mem = ""
         if f["alloc_bytes"]:
             mem = f"; allocated {fmt_bytes(f['alloc_bytes'])}, freed {fmt_bytes(f['freed_bytes'])}"
-        rec = f"; recursive about {a['recursive'][f['name']]} levels deep" if f["name"] in a.get("recursive", {}) else ""
+        rec = (f"; it IS recursive, calling itself about {a['recursive'][f['name']]} levels deep"
+               if f["name"] in a.get("recursive", {}) else "; it is NOT recursive")
+        who = a.get("callers", {}).get(f["name"])
+        rec += f"; called by {', '.join(who)}" if who else "; this is the top-level function"
         lines.append(f"{i}. {f['name']}: self {fmt_ms(f['self_ms'])} ({fmt_ms(f['self_cpu_ms'])} on CPU, "
                      f"{fmt_ms(f['wait_ms'])} waiting), {f['count']:,} calls{mem}{rec}")
     lines += ["", "Detector findings (mention every one):"]
@@ -123,7 +126,8 @@ def narrative(a, use_ai):
         "Write a short report in Markdown with exactly these three sections and nothing else:\n"
         "## Summary\nTwo or three sentences: where the time goes and the most important problem.\n"
         "## What each finding means\nOne bullet per finding, starting with the finding title in bold. Explain in plain "
-        "words why it matters.\n"
+        "words why it matters for this program. A function that is called many times is NOT calling itself unless the "
+        "facts say it is recursive.\n"
         "## Fix first\nThree numbered steps, most impactful first, each naming the function to change.\n"
         "Rules: describe a function's time as self-time only as given above, never use inclusive time as self-time, "
         "use only numbers from the FACTS, and keep it under 230 words."

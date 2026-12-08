@@ -34,10 +34,10 @@ typedef struct {
     int line;
     int active;
     long count;
-    LONGLONG incl;
-    LONGLONG self;
-    LONGLONG incl_cpu;
-    LONGLONG self_cpu;
+    double incl;
+    double self;
+    double incl_cpu;
+    double self_cpu;
     LONGLONG max_incl;
     LONGLONG alloc;
     LONGLONG freed;
@@ -48,7 +48,7 @@ typedef struct {
 
 typedef struct {
     char *key;
-    LONGLONG self;
+    double self;
     long samples;
 } Fold;
 
@@ -68,7 +68,7 @@ static volatile LONG g_active;
 static __declspec(thread) int t_in;
 static LARGE_INTEGER g_freq;
 static LONGLONG g_start;
-static LONGLONG g_ovh;
+static double g_ovh_own_t, g_ovh_gap_t, g_ovh_own_c, g_ovh_gap_c;
 static double g_cps = 1.0;
 static Func g_func[FUNC_SLOTS];
 static int g_nfunc;
@@ -136,6 +136,28 @@ void *ct_realloc(void *q, size_t n)
     return np + 1;
 }
 
+static int cmp_ll(const void *a, const void *b)
+{
+    LONGLONG x = *(const LONGLONG *)a, y = *(const LONGLONG *)b;
+    return (x > y) - (x < y);
+}
+
+static double trimmed_mean(int gap, int n, int cycles)
+{
+    static LONGLONG v[20000];
+    double sum = 0;
+    int i, keep;
+    for (i = 0; i < n; i++) {
+        Event *a = &g_ev[2 * i + gap];
+        Event *b = &g_ev[2 * i + gap + 1];
+        v[i] = cycles ? (b->cpu - a->cpu) : (b->t - a->t);
+    }
+    qsort(v, n, sizeof v[0], cmp_ll);
+    keep = n - n / 100;
+    for (i = 0; i < keep; i++) sum += (double)v[i];
+    return keep ? sum / keep : 0.0;
+}
+
 void ct_start(void)
 {
     LARGE_INTEGER now;
@@ -161,12 +183,16 @@ void ct_start(void)
     }
     InterlockedExchange(&g_active, 1);
     {
-        LARGE_INTEGER a, b;
+        enum { PAIRS = 20000 };
         int k;
-        QueryPerformanceCounter(&a);
-        for (k = 0; k < 20000; k++) rec((void *)ct_start, EV_ENTER, 0);
-        QueryPerformanceCounter(&b);
-        g_ovh = (b.QuadPart - a.QuadPart) / 20000;
+        for (k = 0; k < PAIRS; k++) {
+            rec((void *)ct_start, EV_ENTER, 0);
+            rec((void *)ct_start, EV_EXIT, 0);
+        }
+        g_ovh_own_t = trimmed_mean(0, PAIRS, 0);
+        g_ovh_gap_t = trimmed_mean(1, PAIRS - 1, 0);
+        g_ovh_own_c = trimmed_mean(0, PAIRS, 1);
+        g_ovh_gap_c = trimmed_mean(1, PAIRS - 1, 1);
         InterlockedExchange(&g_n, 0);
     }
     QueryPerformanceCounter(&now);
@@ -230,7 +256,7 @@ static unsigned str_hash(const char *s)
     return h;
 }
 
-static void fold_add(const char *stackstr, LONGLONG self)
+static void fold_add(const char *stackstr, double self)
 {
     unsigned idx = str_hash(stackstr) % FOLD_SLOTS;
     unsigned start = idx;
@@ -250,8 +276,9 @@ static const char *base_name(const char *path)
 }
 
 static double ms(LONGLONG t) { return (double)t * 1000.0 / (double)g_freq.QuadPart; }
-static double cpu_ms(LONGLONG t) { return (double)t * 1000.0 / g_cps; }
 static LONGLONG pos(LONGLONG v) { return v < 0 ? 0 : v; }
+static double msd(double t) { return t < 0 ? 0.0 : t * 1000.0 / (double)g_freq.QuadPart; }
+static double cpu_msd(double t) { return t < 0 ? 0.0 : t * 1000.0 / g_cps; }
 
 static int cmp_self(const void *a, const void *b)
 {
@@ -365,7 +392,8 @@ void ct_stop(void)
             sp++;
         } else if (e->kind == EV_EXIT) {
             Frame *fr;
-            LONGLONG incl, incl_cpu, ovh_self, ovh_incl, self_adj, incl_adj, cpu_self_adj, cpu_incl_adj;
+            LONGLONG incl, incl_cpu;
+            double self_adj, incl_adj, cpu_self_adj, cpu_incl_adj;
             if (sp <= 0) continue;
             sp--;
             if (sp >= MAX_DEPTH) continue;
@@ -373,12 +401,10 @@ void ct_stop(void)
             incl = e->t - fr->t_enter;
             incl_cpu = e->cpu - fr->cpu_enter;
             if (incl_cpu < 0) incl_cpu = 0;
-            ovh_self = g_ovh * (1 + fr->nchild);
-            ovh_incl = g_ovh * (1 + 2 * fr->desc);
-            self_adj = (incl - fr->child_incl) - ovh_self;
-            incl_adj = incl - ovh_incl;
-            cpu_self_adj = (incl_cpu - fr->child_cpu) - (LONGLONG)((double)ovh_self * g_cps / (double)g_freq.QuadPart);
-            cpu_incl_adj = incl_cpu - (LONGLONG)((double)ovh_incl * g_cps / (double)g_freq.QuadPart);
+            self_adj = (double)(incl - fr->child_incl) - (g_ovh_own_t + g_ovh_gap_t * fr->nchild);
+            incl_adj = (double)incl - (g_ovh_own_t + (g_ovh_own_t + g_ovh_gap_t) * fr->desc);
+            cpu_self_adj = (double)(incl_cpu - fr->child_cpu) - (g_ovh_own_c + g_ovh_gap_c * fr->nchild);
+            cpu_incl_adj = (double)incl_cpu - (g_ovh_own_c + (g_ovh_own_c + g_ovh_gap_c) * fr->desc);
             fr->f->count++;
             fr->f->self += self_adj;
             fr->f->self_cpu += cpu_self_adj;
@@ -388,7 +414,7 @@ void ct_stop(void)
                 fr->f->incl += incl_adj;
                 fr->f->incl_cpu += cpu_incl_adj;
             }
-            if (incl_adj > fr->f->max_incl) fr->f->max_incl = incl_adj;
+            if (incl_adj > (double)fr->f->max_incl) fr->f->max_incl = (LONGLONG)incl_adj;
             if (sp > 0) {
                 stack[sp - 1].child_incl += incl;
                 stack[sp - 1].child_cpu += incl_cpu;
@@ -440,8 +466,9 @@ void ct_stop(void)
     json_str(out, prog);
     outf(out, ",\n  \"duration_s\": %.4f,\n  \"events\": %ld,\n  \"events_overflow\": %s,\n",
          dur, total, overflow ? "true" : "false");
-    outf(out, "  \"overhead_ns_per_event\": %.1f,\n  \"estimated_overhead_ms\": %.2f,\n  \"cpu_clock\": \"thread cycle counter\",\n  \"cycles_per_second\": %.0f,\n",
-         (double)g_ovh * 1e9 / (double)g_freq.QuadPart, ms(g_ovh * total), g_cps);
+    outf(out, "  \"overhead_ns_per_event\": %.1f,\n  \"estimated_overhead_ms\": %.2f,\n  \"cpu_clock\": \"thread cycle counter\",\n  \"cycles_per_second\": %.0f,\n  \"overhead_cycles_per_event\": %.0f,\n",
+         (g_ovh_own_t + g_ovh_gap_t) / 2 * 1e9 / (double)g_freq.QuadPart, ms((LONGLONG)((g_ovh_own_t + g_ovh_gap_t) / 2 * total)),
+         g_cps, (g_ovh_own_c + g_ovh_gap_c) / 2);
     outf(out, "  \"functions_shown\": %d,\n  \"functions_hidden\": %d,\n  \"functions\": [\n", kept, hidden);
     for (j = 0; j < nf; j++) {
         Func *f = order[j];
@@ -452,14 +479,14 @@ void ct_stop(void)
         outf(out, ", \"line\": %d, \"count\": %ld, \"self_ms\": %.4f, \"incl_ms\": %.4f, \"self_cpu_ms\": %.4f, "
                   "\"incl_cpu_ms\": %.4f, \"max_ms\": %.4f, \"avg_ms\": %.5f, \"alloc_bytes\": %lld, "
                   "\"freed_bytes\": %lld, \"alloc_count\": %ld}",
-             f->line, f->count, ms(pos(f->self)), ms(pos(f->incl)), cpu_ms(pos(f->self_cpu)), cpu_ms(pos(f->incl_cpu)),
-             ms(pos(f->max_incl)), f->count ? ms(pos(f->self)) / f->count : 0.0, f->alloc, f->freed, f->alloc_n);
+             f->line, f->count, msd(f->self), msd(f->incl), cpu_msd(f->self_cpu), cpu_msd(f->incl_cpu),
+             ms(pos(f->max_incl)), f->count ? msd(f->self) / f->count : 0.0, f->alloc, f->freed, f->alloc_n);
     }
     outf(out, "\n  ],\n  \"flamegraph\": [\n");
     for (j = 0; j < nfold && j < 400; j++) {
         outf(out, "%s    {\"stack\": ", j ? ",\n" : "");
         json_str(out, forder[j]->key);
-        outf(out, ", \"self_ms\": %.4f}", ms(pos(forder[j]->self)));
+        outf(out, ", \"self_ms\": %.4f}", msd(forder[j]->self));
     }
     outf(out, "\n  ]\n}\n");
     CloseHandle(out);
@@ -467,7 +494,7 @@ void ct_stop(void)
     out = CreateFileW(fold_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (out != INVALID_HANDLE_VALUE) {
         for (j = 0; j < nfold; j++) {
-            LONGLONG us = forder[j]->self * 1000000 / g_freq.QuadPart;
+            LONGLONG us = (LONGLONG)(msd(forder[j]->self) * 1000.0);
             if (us <= 0) us = 1;
             outf(out, "%s %lld\n", forder[j]->key, us);
         }

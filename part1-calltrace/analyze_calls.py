@@ -50,6 +50,9 @@ def analyze(data):
         f["wait_ms"] = max(f["self_ms"] - f["self_cpu_ms"], 0.0)
         f["avg_self_us"] = f["self_ms"] / f["count"] * 1000 if f["count"] else 0.0
 
+    ovh_ns = data.get("overhead_ns_per_event") or 0
+    for f in funcs:
+        f["approx"] = bool(ovh_ns) and f["count"] > 1 and f["avg_self_us"] * 1000 < 3 * ovh_ns
     total_self = sum(f["self_ms"] for f in funcs) or 1e-9
     by_self = sorted(funcs, key=lambda f: -f["self_ms"])
     by_count = sorted(funcs, key=lambda f: -f["count"])
@@ -61,6 +64,11 @@ def analyze(data):
             if k > recursion.get(name, 1):
                 recursion[name] = k
     recursive = {n: d for n, d in recursion.items() if d >= 5}
+    callers = {}
+    for g in flame:
+        r = runs(g["stack"])
+        for i in range(1, len(r)):
+            callers.setdefault(r[i][0], set()).add(r[i - 1][0])
 
     findings = []
 
@@ -137,6 +145,7 @@ def analyze(data):
         "total_cpu_ms": round(cpu_total, 3),
         "total_wait_ms": round(max(total_self - cpu_total, 0), 3),
         "recursive": recursive,
+        "callers": {k: sorted(v) for k, v in callers.items()},
         "functions": by_self,
         "top_by_self": by_self[:12],
         "top_by_count": by_count[:12],
