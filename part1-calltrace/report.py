@@ -11,6 +11,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from common.llm import ask_or_fallback
+from common import theme
 from common import svgcharts as sc
 
 OUT_DIR = HERE / "out"
@@ -21,7 +22,7 @@ CAT_COLOR = {
     "file": sc.SERIES[0], "registry": sc.SERIES[1], "memory": sc.SERIES[2], "module": sc.SERIES[3],
     "thread": sc.SERIES[4], "network": sc.SERIES[5], "ui": sc.SERIES[6], "wait": sc.OTHER,
 }
-ACTIVITY = "#3d4451"
+ACTIVITY = "#7c3aed"
 
 SYSTEM_PROMPT = (
     "You are a performance engineer explaining what a Windows application did while it was traced. "
@@ -175,6 +176,7 @@ def main():
     busy_pct = a["work_ms"] / (a["work_ms"] + a["wait_ms"]) * 100 if (a["work_ms"] + a["wait_ms"]) else 0
     env = Environment(loader=FileSystemLoader([TEMPLATES_DIR, HERE.parent / "common" / "templates"]),
                       autoescape=select_autoescape(["html"]))
+    env.globals["font_css"] = theme.font_css()
     html = env.get_template("report.html").render(
         a=a, lead=lead, idle=idle, busy_pct=busy_pct, charts=charts, narrative=narr, ai_used=ai_used, calls=all_calls,
         model=os.getenv("OLLAMA_MODEL", "") if os.getenv("LLM_PROVIDER", "ollama") == "ollama" else os.getenv("LLM_MODEL", ""),

@@ -21,7 +21,7 @@
   <div class="kpi"><div class="k">File operations</div><div class="v">{{ "{:,}".format(s.file_ops) }}</div>
     <div class="s">{{ s.unique_files }} files &middot; {{ fmt_bytes(s.read_bytes) }} read{% if s.write_bytes %}, {{ fmt_bytes(s.write_bytes) }} written{% endif %}</div></div>
   <div class="kpi"><div class="k">Time waiting on files</div><div class="v">{{ fmt_ms(s.file_ms) }}</div>
-    <div class="meter"><i style="width:{{ [a.file_wait_share_pct, 1.5]|max }}%;background:#3d4451"></i><i style="width:{{ 100 - a.file_wait_share_pct }}%;background:#d9dce2"></i></div>
+    <div class="meter"><i style="width:{{ [a.file_wait_share_pct, 1.5]|max }}%;background:var(--violet)"></i><i style="width:{{ 100 - a.file_wait_share_pct }}%;background:var(--track)"></i></div>
     <div class="s">{{ "%.1f"|format(a.file_wait_share_pct) }}% of the session</div></div>
   <div class="kpi"><div class="k">Registry operations</div><div class="v">{{ "{:,}".format(s.registry_ops) }}</div>
     <div class="s">{{ "%.0f"|format(reg_miss_pct) }}% asked for missing settings</div></div>
@@ -60,7 +60,7 @@
 
   {% if charts.activity %}<div class="card chart">
     <h3>Activity over time</h3>
-    <p class="how">Each point is one second. <b>Blue is file operations, orange is registry operations</b> &mdash; spikes line up with what the app was doing at that moment, for example starting up or opening a dialog.</p>
+    <p class="how">Each point is one second. <b>Purple is file operations, amber is registry operations</b> &mdash; spikes line up with what the app was doing at that moment, for example starting up or opening a dialog.</p>
     <div class="scroll">{{ charts.activity | safe }}</div>
   </div>{% endif %}
 
@@ -84,7 +84,7 @@
 
   {% if charts.registry %}<div class="card chart">
     <h3>Most-used registry settings</h3>
-    <p class="how">How many times each registry key or value was touched. <b>Blue = machine-wide settings (HKLM), orange = your own settings (HKCU)</b>.</p>
+    <p class="how">How many times each registry key or value was touched. <b>Purple = machine-wide settings (HKLM), amber = your own settings (HKCU)</b>.</p>
     <div class="scroll">{{ charts.registry | safe }}</div>
   </div>{% endif %}
 
@@ -96,7 +96,7 @@
 
   {% if charts.modules %}<div class="card chart">
     <h3>Where its code came from</h3>
-    <p class="how">Every DLL loaded into the app, grouped by origin. <b>Orange (third-party) is code from other vendors</b> &mdash; for example antivirus or overlay tools.</p>
+    <p class="how">Every DLL loaded into the app, grouped by origin. <b>Amber (third-party) is code from other vendors</b> &mdash; for example antivirus or overlay tools.</p>
     <div class="scroll">{{ charts.modules | safe }}</div>
   </div>{% endif %}
 </section>

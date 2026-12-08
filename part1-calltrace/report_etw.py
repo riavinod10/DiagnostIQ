@@ -12,6 +12,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from common.llm import ask_or_fallback
+from common import theme
 from common import svgcharts as sc
 
 OUT_DIR = HERE / "out"
@@ -21,10 +22,10 @@ TEMPLATES_DIR = HERE / "templates"
 GROUP_COLOR = {
     "Program & system code": sc.SERIES[0], "Settings & app data": sc.SERIES[1], "User files": sc.SERIES[2],
     "Fonts": sc.SERIES[3], "Temp files": sc.SERIES[4], "Folders": sc.SERIES[5], "Memory-mapped pages": sc.SERIES[6],
-    "Windows prefetch": "#c2c2c2", "Other files": sc.OTHER, "Opened before tracing": "#d9dce2",
+    "Windows prefetch": "#c8c8c4", "Other files": sc.OTHER, "Opened before tracing": "#dedfdb",
 }
 HIVE_COLOR = {"HKLM": sc.SERIES[0], "HKCU": sc.SERIES[1], "HKU": sc.SERIES[2], "Other": sc.OTHER}
-KIND_COLOR = {"App's own": sc.SERIES[0], "Windows": "#9aa3b2", "Microsoft frameworks": sc.SERIES[2], "Third-party": sc.SERIES[1]}
+KIND_COLOR = {"App's own": sc.SERIES[0], "Windows": "#b5b5b1", "Microsoft frameworks": sc.SERIES[2], "Third-party": sc.SERIES[1]}
 FILE_LINE, REG_LINE = sc.SERIES[0], sc.SERIES[1]
 RECV_LINE, SENT_LINE = sc.SERIES[2], sc.SERIES[6]
 
@@ -236,6 +237,7 @@ def main():
     modules = sorted(a["modules"], key=lambda m: (["Third-party", "App's own", "Microsoft frameworks", "Windows"].index(m["kind"]), m["name"].lower()))
     env = Environment(loader=FileSystemLoader([TEMPLATES_DIR, HERE.parent / "common" / "templates"]),
                       autoescape=select_autoescape(["html"]))
+    env.globals["font_css"] = theme.font_css()
     html = env.get_template("report_etw.html").render(
         a=a, s=s, lead=lead, idle=idle, charts=charts, narrative=narr, ai_used=ai_used, reg_miss_pct=reg_miss_pct,
         modules=modules, fmt_ms=fmt_ms, fmt_bytes=fmt_bytes,

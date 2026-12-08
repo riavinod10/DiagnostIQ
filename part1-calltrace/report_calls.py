@@ -11,6 +11,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from common.llm import ask_or_fallback
+from common import theme
 from common import svgcharts as sc
 from analyze_calls import runs, fmt_ms, fmt_bytes
 
@@ -190,6 +191,7 @@ def main():
     cpu_pct = a["total_cpu_ms"] / a["total_self_ms"] * 100 if a["total_self_ms"] else 0
     env = Environment(loader=FileSystemLoader([TEMPLATES_DIR, HERE.parent / "common" / "templates"]),
                       autoescape=select_autoescape(["html"]))
+    env.globals["font_css"] = theme.font_css()
     html = env.get_template("report_calls.html").render(
         a=a, lead=lead, cpu_pct=cpu_pct, charts=charts, narrative=narr, ai_used=ai_used,
         model=os.getenv("OLLAMA_MODEL", "") if os.getenv("LLM_PROVIDER", "ollama") == "ollama" else os.getenv("LLM_MODEL", ""),

@@ -20,7 +20,7 @@
   <div class="kpi"><div class="k">Function calls</div><div class="v">{{ "{:,}".format(a.events // 2) }}</div>
     <div class="s">across {{ a.functions_shown }} functions</div></div>
   <div class="kpi"><div class="k">Computing vs waiting</div><div class="v">{{ "%.0f"|format(cpu_pct) }}% CPU</div>
-    <div class="meter"><i style="width:{{ cpu_pct }}%;background:#257de0"></i><i style="width:{{ 100 - cpu_pct }}%;background:#d9dce2"></i></div></div>
+    <div class="meter"><i style="width:{{ cpu_pct }}%;background:var(--violet)"></i><i style="width:{{ 100 - cpu_pct }}%;background:var(--track)"></i></div></div>
   <div class="kpi"><div class="k">Findings</div><div class="v">{{ a.findings|length }}</div>
     <div class="s">{{ high }} high &middot; {{ a.findings|length - high }} medium</div></div>
 </div>

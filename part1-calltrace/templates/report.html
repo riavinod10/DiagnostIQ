@@ -21,7 +21,7 @@
   <div class="kpi"><div class="k">Active system-call time</div><div class="v">{{ fmt_ms(a.work_ms) }}</div>
     <div class="s">time spent inside Windows calls</div></div>
   <div class="kpi"><div class="k">Working vs waiting</div><div class="v">{{ "%.0f"|format(busy_pct) if busy_pct >= 1 else "<1" }}% busy</div>
-    <div class="meter"><i style="width:{{ [busy_pct, 1.5]|max }}%;background:#3d4451"></i><i style="width:{{ 100 - busy_pct }}%;background:#d9dce2"></i></div></div>
+    <div class="meter"><i style="width:{{ [busy_pct, 1.5]|max }}%;background:var(--violet)"></i><i style="width:{{ 100 - busy_pct }}%;background:var(--track)"></i></div></div>
   <div class="kpi"><div class="k">Findings</div><div class="v">{{ a.findings|length }}</div>
     <div class="s">{{ a.findings|selectattr("severity", "equalto", "high")|list|length }} high</div></div>
 </div>

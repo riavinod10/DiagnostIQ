@@ -1,14 +1,15 @@
 import math
 from html import escape
 
-SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2"]
-OTHER = "#9c9c9c"
-INK = "#191919"
-INK_2 = "#666666"
-GRID = "#e7e7e7"
-AXIS = "#c2c2c2"
-CRITICAL = "#dc3c3d"
-FONT = "Segoe UI, Inter, system-ui, -apple-system, sans-serif"
+SERIES = ["#7c3aed", "#d97706", "#0284c7", "#db2777", "#4f46e5", "#9a3412", "#c026d3"]
+OTHER = "#a3a3a3"
+INK = "#1c1c1c"
+INK_2 = "#5c5c5c"
+GRID = "#ececea"
+AXIS = "#c8c8c4"
+CRITICAL = "#e5484d"
+ANOMALY = "#0ea47a"
+FONT = "Geist, Segoe UI, system-ui, -apple-system, sans-serif"
 
 
 def _e(s):
@@ -281,7 +282,7 @@ def line_chart(xs, series, y_fmt, x_fmt, markers=None, bands=None, label="Line c
     vals = [v for _, ys, _ in series for v in ys if v is not None]
     if not xs or not vals:
         return None
-    items = [(n, c, "line") for n, _, c in series] + ([("anomaly", CRITICAL, "dot")] if markers else [])
+    items = [(n, c, "line") for n, _, c in series] + ([("unusual", ANOMALY, "dot")] if markers else [])
     legend_h = 24 if len(items) > 1 else 0
     W = 900
     px0, px1 = 64, 884
@@ -311,7 +312,7 @@ def line_chart(xs, series, y_fmt, x_fmt, markers=None, bands=None, label="Line c
         a, b = X(max(b0, x_lo)), X(min(b1, x_hi))
         if b <= a:
             continue
-        body.append(f'<rect x="{a:.1f}" y="{py0}" width="{b - a:.1f}" height="{py1 - py0}" fill="#eef0f4" pointer-events="none"/>')
+        body.append(f'<rect x="{a:.1f}" y="{py0}" width="{b - a:.1f}" height="{py1 - py0}" fill="#f1f1ef" pointer-events="none"/>')
         body.append(f'<text x="{(a + b) / 2:.1f}" y="{py0 - 7}" font-size="11.5" fill="{INK_2}" text-anchor="middle">{_e(blabel)}</text>')
     for i in range(5):
         v = y_hi * i / 4
@@ -343,7 +344,7 @@ def line_chart(xs, series, y_fmt, x_fmt, markers=None, bands=None, label="Line c
     for mx, my, mtip in markers or []:
         if my is None:
             continue
-        body.append(f'<circle cx="{X(mx):.1f}" cy="{Y(my):.1f}" r="5" fill="{CRITICAL}" stroke="#ffffff" stroke-width="2"'
+        body.append(f'<circle cx="{X(mx):.1f}" cy="{Y(my):.1f}" r="5" fill="{ANOMALY}" stroke="#ffffff" stroke-width="2"'
                     f'{_tip(mtip)}><title>{_e(mtip)}</title></circle>')
     if legend_h:
         lx = px1
@@ -388,7 +389,7 @@ def columns(xs, ys, color, y_fmt, x_fmt, label="Columns", height=200, x_label=No
     return _svg(W, H, "".join(body), label)
 
 
-SEVERITY_FILL = {"high": CRITICAL, "medium": "#f18a59", "low": "#c2c2c2", "info": "#257de0"}
+SEVERITY_FILL = {"high": CRITICAL, "medium": "#e8a33b", "low": "#c8c8c4", "info": "#7c3aed"}
 
 
 def event_strip(duration, events, bands=None, x_fmt=lambda v: f"{v:.0f}s", label="Session overview"):
@@ -406,15 +407,15 @@ def event_strip(duration, events, bands=None, x_fmt=lambda v: f"{v:.0f}s", label
 
     body = [f'<text x="{px0 - 10}" y="{band_y + 17}" font-size="12" fill="{INK_2}" text-anchor="end">tests</text>',
             f'<text x="{px0 - 10}" y="{ev_y + 20}" font-size="12" fill="{INK_2}" text-anchor="end">incidents</text>',
-            f'<rect x="{px0}" y="{band_y}" width="{px1 - px0}" height="{band_h}" rx="6" fill="#f4f5f7"/>',
-            f'<rect x="{px0}" y="{ev_y}" width="{px1 - px0}" height="{ev_h}" rx="6" fill="#f4f5f7"/>']
+            f'<rect x="{px0}" y="{band_y}" width="{px1 - px0}" height="{band_h}" rx="6" fill="#f4f4f2"/>',
+            f'<rect x="{px0}" y="{ev_y}" width="{px1 - px0}" height="{ev_h}" rx="6" fill="#f4f4f2"/>']
     for b0, b1, blabel in bands or []:
         a, b = X(b0), X(b1)
         w = max(b - a, 3)
         tip = f"test event: {blabel} ({x_fmt(b0)}–{x_fmt(b1)})"
-        body.append(f'<rect x="{a:.1f}" y="{band_y}" width="{w:.1f}" height="{band_h}" rx="5" fill="#d9dce2"{_tip(tip)}><title>{_e(tip)}</title></rect>')
+        body.append(f'<rect x="{a:.1f}" y="{band_y}" width="{w:.1f}" height="{band_h}" rx="5" fill="#dedfdb"{_tip(tip)}><title>{_e(tip)}</title></rect>')
         if w > 40:
-            body.append(f'<text x="{a + w / 2:.1f}" y="{band_y + 17}" font-size="11.5" fill="#3d4451" text-anchor="middle" pointer-events="none">{_e(_trunc(blabel, w - 6))}</text>')
+            body.append(f'<text x="{a + w / 2:.1f}" y="{band_y + 17}" font-size="11.5" fill="#3a3a3a" text-anchor="middle" pointer-events="none">{_e(_trunc(blabel, w - 6))}</text>')
     for e in events:
         a, b = X(e["start"]), X(e["end"])
         w = max(b - a, 6)

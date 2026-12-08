@@ -12,6 +12,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from common.llm import ask_or_fallback
+from common import theme
 from common import svgcharts
 
 SESSIONS_DIR = HERE / "sessions"
@@ -307,6 +308,8 @@ def main():
 
     env = Environment(loader=FileSystemLoader([TEMPLATES_DIR, HERE.parent / "common" / "templates"]),
                       autoescape=select_autoescape(["html"]))
+
+    env.globals["font_css"] = theme.font_css()
     html = env.get_template("report.html").render(
         meta=meta,
         generated=datetime.now().strftime("%d %b %Y, %H:%M"),

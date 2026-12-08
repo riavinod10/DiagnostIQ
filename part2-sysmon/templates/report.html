@@ -17,7 +17,7 @@
     <div class="s">{{ kpis.high }} high severity</div></div>
   {% if kpis.ran %}
   <div class="kpi"><div class="k">Test events caught</div><div class="v">{{ kpis.detected }}/{{ kpis.ran }}</div>
-    <div class="meter"><i style="width:{{ 100 * kpis.detected / kpis.ran }}%;background:#0aac23"></i><i style="width:{{ 100 - 100 * kpis.detected / kpis.ran }}%;background:#d9dce2"></i></div></div>
+    <div class="meter"><i style="width:{{ 100 * kpis.detected / kpis.ran }}%;background:var(--mint-mark)"></i><i style="width:{{ 100 - 100 * kpis.detected / kpis.ran }}%;background:var(--track)"></i></div></div>
   {% else %}
   <div class="kpi"><div class="k">Background incidents</div><div class="v">{{ kpis.background }}</div>
     <div class="s">not caused by a test event</div></div>
@@ -79,7 +79,7 @@
   {% for c in charts %}
   <div class="card chart">
     <h3>{{ c.title }}</h3>
-    <p class="how">{% if c.count %}<b>{{ c.count }} red dot{{ "s" if c.count != 1 }}</b> mark{{ "" if c.count != 1 else "s" }} detected anomalies.{% else %}No anomalies on this metric.{% endif %}
+    <p class="how">{% if c.count %}<b>{{ c.count }} green dot{{ "s" if c.count != 1 }}</b> mark{{ "" if c.count != 1 else "s" }} detected anomalies.{% else %}No anomalies on this metric.{% endif %}
       {% if evaluation %} Grey bands show when each test event ran.{% endif %}</p>
     <div class="scroll">{{ c.svg | safe }}</div>
   </div>

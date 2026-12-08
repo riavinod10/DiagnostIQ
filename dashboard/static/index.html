@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DiagnostIQ</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app">
+  <nav class="rail" aria-label="Sections">
+    <svg class="mark" width="34" height="34" viewBox="0 0 34 34" role="img" aria-label="DiagnostIQ">
+      <g fill="#dcdcdc">
+        <circle cx="5" cy="5" r="3"/><circle cx="13" cy="5" r="3"/><circle cx="21" cy="5" r="3"/>
+        <circle cx="5" cy="13" r="3"/><circle cx="29" cy="13" r="3"/>
+        <circle cx="5" cy="21" r="3"/><circle cx="29" cy="21" r="3"/>
+        <circle cx="5" cy="29" r="3"/><circle cx="13" cy="29" r="3"/><circle cx="21" cy="29" r="3"/>
+      </g>
+      <circle cx="17" cy="17" r="3" fill="#b36bff"/>
+    </svg>
+    <div class="wordmark" aria-hidden="true">DIQ</div>
+    <a href="#live" data-nav="live">
+      <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="14" r="2"/><circle cx="8" cy="14" r="2"/><circle cx="8" cy="8" r="2"/><circle cx="14" cy="14" r="2"/><circle cx="14" cy="8" r="2"/><circle class="lit" cx="14" cy="2" r="2"/><circle cx="20" cy="14" r="2"/></g></svg>
+      Live
+    </a>
+    <a href="#trace" data-nav="trace">
+      <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="8" r="2"/><circle cx="8" cy="8" r="2"/><circle class="lit" cx="14" cy="8" r="2"/><circle cx="20" cy="2" r="2"/><circle cx="20" cy="14" r="2"/></g></svg>
+      Trace
+    </a>
+    <a href="#reports" data-nav="reports">
+      <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="2" r="2"/><circle cx="8" cy="2" r="2"/><circle cx="14" cy="2" r="2"/><circle cx="2" cy="8" r="2"/><circle cx="8" cy="8" r="2"/><circle cx="2" cy="14" r="2"/><circle class="lit" cx="8" cy="14" r="2"/></g></svg>
+      Reports
+    </a>
+    <a href="#settings" data-nav="settings">
+      <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle cx="11" cy="2" r="2"/><circle cx="3" cy="8" r="2"/><circle class="lit" cx="11" cy="8" r="2"/><circle cx="19" cy="8" r="2"/><circle cx="11" cy="14" r="2"/></g></svg>
+      Settings
+    </a>
+  </nav>
+
+  <main>
+    <div class="banner" id="offline" hidden>
+      <svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" fill="none" stroke="#9a9a9a" stroke-width="1.6"/></svg>
+      <span>Not connected to DiagnostIQ, so this page shows sample data and the buttons won't do anything. Start it from the project folder with <code>python dashboard\server.py</code>.</span>
+    </div>
+
+    <section class="view" data-view="live" aria-labelledby="live-h">
+      <div class="top">
+        <div>
+          <h1 id="live-h">This PC, right now</h1>
+          <p>DiagnostIQ is watching CPU, memory, disk and network. Purple marks this second; green marks anything unusual for this PC.</p>
+        </div>
+        <div class="session">
+          <div class="clock"><span class="live" aria-hidden="true"></span>Watching for <b id="elapsed">00:00</b></div>
+          <button class="btn" id="save">Save PDF report</button>
+          <button class="btn" id="pause" aria-pressed="false">Pause</button>
+        </div>
+      </div>
+
+      <div class="stage">
+        <section class="panel" aria-labelledby="field-title">
+          <header>
+            <h2 id="field-title">Last 60 seconds</h2>
+            <div class="seg" role="group" aria-label="Metric" id="metric-seg">
+              <button data-metric="cpu" aria-pressed="true">CPU</button>
+              <button data-metric="mem" aria-pressed="false">Memory</button>
+              <button data-metric="disk" aria-pressed="false">Disk</button>
+              <button data-metric="net" aria-pressed="false">Network</button>
+            </div>
+          </header>
+          <div class="field-wrap"><svg class="field" id="field" role="img" aria-label="Dot chart of the selected metric over recent seconds"></svg></div>
+          <div class="legend" aria-hidden="true">
+            <span><svg width="12" height="12"><circle cx="6" cy="6" r="5" fill="#dcdcdc"/></svg>full step</span>
+            <span><svg width="12" height="12"><circle cx="6" cy="6" r="4.2" fill="none" stroke="#9a9a9a" stroke-width="1.6"/></svg>part of a step</span>
+            <span><svg width="12" height="12"><circle cx="6" cy="6" r="5" fill="#1fd8a4"/></svg>unusual for this PC</span>
+            <span><svg width="12" height="12"><circle cx="6" cy="6" r="5" fill="#b36bff"/></svg>this second</span>
+          </div>
+        </section>
+
+        <section class="panel noticed" aria-labelledby="noticed-title">
+          <header><h2 id="noticed-title">Noticed</h2><span class="aside" id="noticed-count">nothing yet</span></header>
+          <ol id="noticed"></ol>
+          <p class="empty" id="noticed-empty">Nothing unusual so far. Anything that breaks this PC's normal pattern appears here.</p>
+        </section>
+      </div>
+
+      <div class="tiles" id="tiles" role="group" aria-label="Current readings"></div>
+
+      <div class="lower">
+        <section class="panel" aria-labelledby="quick-title">
+          <header><h2 id="quick-title">Trace an app</h2><a class="aside link" href="#trace">All apps and options</a></header>
+          <div class="trace-body">
+            <ul class="procs short" id="quick-procs"></ul>
+            <div class="trace-row">
+              <span class="aside">Records files, registry and network for 30 seconds.</span>
+              <span class="spacer"></span>
+              <button class="btn go" id="quick-start" disabled>Start tracing</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel reports" aria-labelledby="recent-title">
+          <header><h2 id="recent-title">Recent reports</h2><a class="aside link" href="#reports">See all</a></header>
+          <ul id="recent"></ul>
+        </section>
+      </div>
+    </section>
+
+    <section class="view" data-view="trace" aria-labelledby="trace-h" hidden>
+      <div class="top">
+        <div>
+          <h1 id="trace-h">Trace an app</h1>
+          <p>DiagnostIQ records every file, registry setting and network connection the app touches, how long each one took, and which programs it starts. Then it writes a report.</p>
+        </div>
+      </div>
+      <div class="banner warn" id="admin-banner" hidden>
+        <svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="#ff7a66"/></svg>
+        <span>App tracing needs administrator rights. Close DiagnostIQ, open a terminal with <b>Run as administrator</b>, and start it again with <code>python dashboard\server.py</code>.</span>
+      </div>
+      <div class="trace-grid">
+        <section class="panel" aria-labelledby="choose-h">
+          <header><h2 id="choose-h">Choose what to trace</h2><span class="aside" id="proc-count"></span></header>
+          <div class="trace-body">
+            <div class="seg wide" role="group" aria-label="What to trace" id="src-seg">
+              <button data-src="running" aria-pressed="true">A running app</button>
+              <button data-src="launch" aria-pressed="false">Start a program</button>
+            </div>
+            <div id="src-running">
+              <div class="search-row">
+                <input class="search" id="q" type="search" placeholder="Find a running app" aria-label="Find a running app">
+                <label class="check"><input type="checkbox" id="show-bg"> Show background processes</label>
+              </div>
+              <ul class="procs" id="procs"></ul>
+            </div>
+            <div id="src-launch" hidden>
+              <label class="field-label" for="launch-path">Program to start</label>
+              <input class="search" id="launch-path" placeholder="C:\Windows\System32\notepad.exe" spellcheck="false">
+              <label class="field-label" for="launch-args">Arguments (optional)</label>
+              <input class="search" id="launch-args" placeholder="for example a file to open" spellcheck="false">
+              <p class="hint">Starting the program from DiagnostIQ also records what it does while it loads.</p>
+            </div>
+            <div class="trace-row">
+              <label for="dur" class="aside">Stop after</label>
+              <select id="dur"><option value="15">15 seconds</option><option value="30" selected>30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="0">when I stop it, or the app closes</option></select>
+              <span class="spacer"></span>
+              <button class="btn go" id="start" disabled>Start tracing</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel run" id="run" aria-live="polite" aria-labelledby="run-h">
+          <header><h2 id="run-h">Trace</h2><span class="aside" id="run-step"></span></header>
+          <div class="run-body" id="run-body"></div>
+        </section>
+      </div>
+    </section>
+
+    <section class="view" data-view="reports" aria-labelledby="reports-h" hidden>
+      <div class="top">
+        <div>
+          <h1 id="reports-h">Reports</h1>
+          <p>Every report DiagnostIQ has saved on this PC. Open one in the browser, or download it as a PDF or a web page to share.</p>
+        </div>
+        <div class="seg" role="group" aria-label="Show" id="report-seg">
+          <button data-kind="all" aria-pressed="true">All</button>
+          <button data-kind="trace" aria-pressed="false">App traces</button>
+          <button data-kind="monitor" aria-pressed="false">System monitor</button>
+          <button data-kind="profile" aria-pressed="false">Function profiles</button>
+        </div>
+      </div>
+      <section class="panel reports big"><ul id="all-reports"></ul></section>
+    </section>
+
+    <section class="view" data-view="settings" aria-labelledby="settings-h" hidden>
+      <div class="top">
+        <div>
+          <h1 id="settings-h">Settings</h1>
+          <p>Choose how reports get their AI write-up and what they include.</p>
+        </div>
+      </div>
+      <div class="settings-grid">
+        <section class="panel" aria-labelledby="ai-h">
+          <header><h2 id="ai-h">AI write-up</h2><span class="aside">used in every report</span></header>
+          <form class="settings-body" id="ai-form">
+            <fieldset class="choices">
+              <legend class="sr">AI source</legend>
+              <label class="choice"><input type="radio" name="ai_mode" value="builtin"><span><b>Built-in</b><small id="builtin-note">Uses DiagnostIQ's own AI connection. No key needed.</small></span></label>
+              <label class="choice"><input type="radio" name="ai_mode" value="own"><span><b>My own API key</b><small>Any OpenAI-compatible service, such as Groq or OpenAI. The key stays on this PC.</small></span></label>
+              <label class="choice"><input type="radio" name="ai_mode" value="ollama"><span><b>Ollama on this PC</b><small>Runs a model locally, so nothing leaves your computer. Needs Ollama installed.</small></span></label>
+              <label class="choice"><input type="radio" name="ai_mode" value="off"><span><b>Off</b><small>Reports list the findings without an AI summary.</small></span></label>
+            </fieldset>
+            <div class="sub" id="own-fields" hidden>
+              <label class="field-label" for="api_base">Service address</label>
+              <input class="search" id="api_base" name="api_base" spellcheck="false">
+              <label class="field-label" for="api_key">API key</label>
+              <input class="search" id="api_key" name="api_key" type="password" autocomplete="off" spellcheck="false">
+              <label class="field-label" for="api_model">Model</label>
+              <input class="search" id="api_model" name="api_model" spellcheck="false">
+            </div>
+            <div class="sub" id="ollama-fields" hidden>
+              <label class="field-label" for="ollama_model">Model</label>
+              <input class="search" id="ollama_model" name="ollama_model" spellcheck="false">
+            </div>
+            <div class="trace-row">
+              <span class="aside" id="ai-result" role="status"></span>
+              <span class="spacer"></span>
+              <button type="button" class="btn" id="ai-test">Test connection</button>
+              <button type="submit" class="btn go" id="ai-save">Save settings</button>
+            </div>
+          </form>
+        </section>
+
+        <div class="stack">
+          <section class="panel" aria-labelledby="privacy-h">
+            <header><h2 id="privacy-h">Privacy</h2></header>
+            <div class="settings-body">
+              <label class="toggle"><input type="checkbox" id="hide_username"><span><b>Hide my Windows user name in reports</b><small>Paths like C:\Users\you\Documents become C:\Users\&lt;user&gt;\Documents, so reports are safe to share.</small></span></label>
+            </div>
+          </section>
+          <section class="panel" aria-labelledby="about-h">
+            <header><h2 id="about-h">This PC</h2></header>
+            <dl class="facts" id="facts"></dl>
+          </section>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<div class="tip" id="tip" role="tooltip"></div>
+<script src="app.js"></script>
+</body>
+</html>

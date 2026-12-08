@@ -29,6 +29,16 @@ IS_WINDOWS = platform.system() == "Windows"
 PING_TIME = re.compile(r"time[=<]\s*([\d.]+)\s*ms", re.IGNORECASE)
 
 
+
+def os_name():
+    if platform.system() == "Windows":
+        try:
+            build = sys.getwindowsversion().build
+            return f"Windows {'11' if build >= 22000 else platform.release()} (build {build})"
+        except Exception:
+            pass
+    return f"{platform.system()} {platform.release()}"
+
 class Pinger(threading.Thread):
     def __init__(self, host, stop_event):
         super().__init__(daemon=True)
@@ -178,7 +188,7 @@ class Collector:
         self.disk_path = disk_path or ("C:\\" if IS_WINDOWS else "/")
         self.rows = 0
 
-    def run(self, csv_path):
+    def run(self, csv_path, on_row=None):
         psutil.cpu_percent(None)
         prev_net = psutil.net_io_counters()
         prev_disk = psutil.disk_io_counters()
@@ -215,6 +225,8 @@ class Collector:
                 writer.writerow(row)
                 f.flush()
                 self.rows += 1
+                if on_row:
+                    on_row(row)
                 prev_net, prev_disk, prev_t = net, disk, now
 
     def stop(self):
@@ -259,7 +271,7 @@ def main():
         "session_id": session_id,
         "label": args.label,
         "host": socket.gethostname(),
-        "os": f"{platform.system()} {platform.release()}",
+        "os": os_name(),
         "cpu_count": psutil.cpu_count(),
         "total_mem_mb": round(psutil.virtual_memory().total / 1048576),
         "interval_s": args.interval,
