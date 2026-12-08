@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+{% block title %}DiagnostIQ Trace · {{ a.process }}{% endblock %}
+{% block eyebrow %}DiagnostIQ Trace &middot; any app &middot; Windows event tracing{% endblock %}
+{% block heading %}What <code>{{ a.process }}</code> was doing{% endblock %}
+{% block meta %}{% if a.mode == "launch" %}Launched and traced from its first moment{% else %}Traced while already running{% endif %}
+  for {{ "%.1f"|format(a.duration_s) }} s &middot; {{ a.processes|length }} process{{ "es" if a.processes|length != 1 }} followed
+  {% if a.started %}&middot; started {{ a.started | replace("T", " ") | replace("Z", " UTC") }}{% endif %} &middot; generated {{ generated }}{% endblock %}
+{% block verdict %}
+<div class="verdict">
+  {% if lead %}<span class="tag">Main issue</span>
+  <p><b>{{ lead.title }}</b>{% if lead.function %}: <code>{{ lead.function }}</code>{% endif %} &mdash; {{ lead.metric }}.</p>
+  {% elif idle %}<span class="tag info">Mostly idle</span>
+  <p>The app did very little while it was traced &mdash; <b>no performance problem in this session</b>.</p>
+  {% else %}<span class="tag ok">Healthy</span>
+  <p>No significant problems: the app spent <b>{{ fmt_ms(s.file_ms) }} waiting on files</b> in {{ "%.1f"|format(a.duration_s) }} s{% if s.net_recv + s.net_sent %} and moved {{ fmt_bytes(s.net_sent + s.net_recv) }} over the network{% endif %}.</p>{% endif %}
+</div>
+{% endblock %}
+
+{% block kpis %}
+<div class="kpis">
+  <div class="kpi"><div class="k">File operations</div><div class="v">{{ "{:,}".format(s.file_ops) }}</div>
+    <div class="s">{{ s.unique_files }} files &middot; {{ fmt_bytes(s.read_bytes) }} read{% if s.write_bytes %}, {{ fmt_bytes(s.write_bytes) }} written{% endif %}</div></div>
+  <div class="kpi"><div class="k">Time waiting on files</div><div class="v">{{ fmt_ms(s.file_ms) }}</div>
+    <div class="meter"><i style="width:{{ [a.file_wait_share_pct, 1.5]|max }}%;background:#3d4451"></i><i style="width:{{ 100 - a.file_wait_share_pct }}%;background:#d9dce2"></i></div>
+    <div class="s">{{ "%.1f"|format(a.file_wait_share_pct) }}% of the session</div></div>
+  <div class="kpi"><div class="k">Registry operations</div><div class="v">{{ "{:,}".format(s.registry_ops) }}</div>
+    <div class="s">{{ "%.0f"|format(reg_miss_pct) }}% asked for missing settings</div></div>
+  <div class="kpi"><div class="k">Network</div><div class="v">{{ fmt_bytes(s.net_sent + s.net_recv) }}</div>
+    <div class="s">{% if a.network %}{{ a.network|length }} address{{ "es" if a.network|length != 1 }}{% else %}no traffic{% endif %}</div></div>
+</div>
+{% endblock %}
+
+{% block body %}
+{% if a.collection.events_lost or a.collection.realtime_buffers_lost %}
+<section><div class="warn">Windows dropped {{ a.collection.events_lost }} events during this trace, so counts may be slightly low.</div></section>
+{% endif %}
+
+<section>
+  <div class="sh"><h2>Findings</h2><span class="note">most important first</span></div>
+  <div class="findings">
+    {% for f in a.findings %}
+    <div class="finding {{ f.severity }}">
+      <div class="top"><span class="kind">{{ f.title }}</span><span class="chip {{ f.severity }}">{{ f.severity|capitalize }}</span></div>
+      {% if f.function %}<div class="fn"><span class="dot" style="background:{{ f.color }}"></span>{{ f.function }}</div>{% endif %}
+      {% if f.metric %}<div class="metric">{{ f.metric }}</div>{% endif %}
+      <p>{{ f.text }}</p>
+      {% if f.location and f.location != f.function %}<div class="loc">{{ f.location }}</div>{% endif %}
+    </div>
+    {% else %}<div class="card">No notable findings &mdash; the app behaved normally while it was traced.</div>{% endfor %}
+  </div>
+</section>
+
+<section>
+  <div class="sh"><h2>AI analysis</h2>{% if ai_used %}<span class="badge">AI-written{% if model %} &middot; {{ model }}{% endif %}</span>{% else %}<span class="badge off">facts only &middot; AI unavailable</span>{% endif %}</div>
+  <div class="card ai">{{ narrative | safe }}</div>
+</section>
+
+<section>
+  <div class="sh"><h2>Charts</h2><span class="note">hover for exact numbers</span></div>
+
+  {% if charts.activity %}<div class="card chart">
+    <h3>Activity over time</h3>
+    <p class="how">Each point is one second. <b>Blue is file operations, orange is registry operations</b> &mdash; spikes line up with what the app was doing at that moment, for example starting up or opening a dialog.</p>
+    <div class="scroll">{{ charts.activity | safe }}</div>
+  </div>{% endif %}
+
+  {% if charts.network %}<div class="card chart">
+    <h3>Network traffic over time</h3>
+    <p class="how">Bytes per second the app received and sent.</p>
+    <div class="scroll">{{ charts.network | safe }}</div>
+  </div>{% endif %}
+
+  {% if charts.groups %}<div class="card chart">
+    <h3>Which files it {{ "waited on" if charts.groups_by == "time" else "touched" }}</h3>
+    <p class="how">The whole bar is {{ "all the time the app spent waiting on files" if charts.groups_by == "time" else "all of the app's file operations" }}. <b>Each block is one kind of file</b> &mdash; program code (DLLs), settings, user documents, fonts and so on.</p>
+    <div class="scroll">{{ charts.groups | safe }}</div>
+  </div>{% endif %}
+
+  {% if charts.files %}<div class="card chart">
+    <h3>Files it waited on longest</h3>
+    <p class="how">Total time spent opening, reading and writing each file. <b>Colour shows the kind of file</b>, matching the bar above.</p>
+    <div class="scroll">{{ charts.files | safe }}</div>
+  </div>{% endif %}
+
+  {% if charts.registry %}<div class="card chart">
+    <h3>Most-used registry settings</h3>
+    <p class="how">How many times each registry key or value was touched. <b>Blue = machine-wide settings (HKLM), orange = your own settings (HKCU)</b>.</p>
+    <div class="scroll">{{ charts.registry | safe }}</div>
+  </div>{% endif %}
+
+  {% if charts.endpoints %}<div class="card chart">
+    <h3>Servers it talked to</h3>
+    <p class="how">Total bytes sent plus received for each address the app connected to.</p>
+    <div class="scroll">{{ charts.endpoints | safe }}</div>
+  </div>{% endif %}
+
+  {% if charts.modules %}<div class="card chart">
+    <h3>Where its code came from</h3>
+    <p class="how">Every DLL loaded into the app, grouped by origin. <b>Orange (third-party) is code from other vendors</b> &mdash; for example antivirus or overlay tools.</p>
+    <div class="scroll">{{ charts.modules | safe }}</div>
+  </div>{% endif %}
+</section>
+
+<section>
+  <details class="card">
+    <summary>Files ({{ a.files|length }})</summary>
+    <div class="inner">
+      <table>
+        <thead><tr><th>File</th><th>Kind</th><th class="n">Opens</th><th class="n">Reads</th><th class="n">Writes</th>
+          <th class="n">Data</th><th class="n">Waiting</th><th class="n">Slowest</th><th class="n">Missing</th></tr></thead>
+        <tbody>
+        {% for f in a.files[:150] %}
+          <tr><td><span class="fnc"><span class="dot" style="background:{{ f.color }}"></span>{{ f.name }}</span>
+              {% if f.dir %}<div class="muted mono" style="font-size:12px">{{ f.dir }}</div>{% endif %}</td>
+            <td class="muted">{{ f.group }}</td><td class="n">{{ f.opens or "" }}</td><td class="n">{{ f.reads or "" }}</td>
+            <td class="n">{{ f.writes or "" }}</td><td class="n">{{ f.bytes_fmt }}</td><td class="n">{{ f.total_fmt }}</td>
+            <td class="n">{{ f.max_fmt }}</td><td class="n">{{ f.not_found or "" }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+
+  <details class="card" style="margin-top:14px">
+    <summary>Registry ({{ a.registry|length }} keys and values)</summary>
+    <div class="inner">
+      <table>
+        <thead><tr><th>Key / value</th><th class="n">Operations</th><th class="n">Writes</th><th class="n">Not found</th><th class="n">Errors</th></tr></thead>
+        <tbody>
+        {% for r in a.registry[:150] %}
+          <tr><td><span class="fnc mono" style="font-size:12.5px"><span class="dot" style="background:{{ r.color }}"></span>{{ r.key }}</span>
+              {% if r.value %}<div class="muted mono" style="font-size:12px">value: {{ r.value }}</div>{% endif %}</td>
+            <td class="n">{{ r.count }}</td><td class="n">{{ r.writes or "" }}</td><td class="n">{{ r.not_found or "" }}</td>
+            <td class="n">{{ (r.failures - r.not_found) or "" }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+
+  {% if a.network %}<details class="card" style="margin-top:14px">
+    <summary>Network ({{ a.network|length }} addresses)</summary>
+    <div class="inner">
+      <table>
+        <thead><tr><th>Address</th><th>Protocol</th><th class="n">Sent</th><th class="n">Received</th><th class="n">Connects</th><th class="n">Retransmits</th></tr></thead>
+        <tbody>
+        {% for n in a.network %}
+          <tr><td class="mono" style="font-size:12.5px">{{ n.remote }}:{{ n.port }}{% if n.host %}<div class="muted">{{ n.host }}</div>{% endif %}</td>
+            <td class="muted">{{ n.proto }}</td><td class="n">{{ n.sent_fmt }}</td><td class="n">{{ n.recv_fmt }}</td>
+            <td class="n">{{ n.connects or "" }}</td><td class="n">{{ n.retransmits or "" }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>{% endif %}
+
+  <details class="card" style="margin-top:14px">
+    <summary>Processes ({{ a.processes|length }})</summary>
+    <div class="inner">
+      <table>
+        <thead><tr><th>Process</th><th class="n">PID</th><th class="n">Parent</th><th class="n">Started</th><th class="n">Ended</th><th class="n">Exit code</th><th class="n">Threads started</th></tr></thead>
+        <tbody>
+        {% for p in a.processes %}
+          <tr><td><b>{{ p.name }}</b>{% if p.root %} <span class="chip">traced app</span>{% endif %}<div class="muted mono" style="font-size:12px">{{ p.image }}</div></td>
+            <td class="n">{{ p.pid }}</td><td class="n">{{ p.ppid }}</td><td class="n">{{ "%.1f"|format(p.start_s) }} s</td>
+            <td class="n">{{ ("%.1f s"|format(p.end_s)) if p.exited else "running" }}</td>
+            <td class="n">{{ ("0x%08X"|format(p.exit_code)) if p.exited else "" }}</td><td class="n">{{ p.threads_started }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+
+  <details class="card" style="margin-top:14px">
+    <summary>Loaded modules ({{ modules|length }})</summary>
+    <div class="inner">
+      <table>
+        <thead><tr><th>Module</th><th>Origin</th><th>Vendor</th><th class="n">Loaded</th></tr></thead>
+        <tbody>
+        {% for m in modules %}
+          <tr><td><span class="fnc"><span class="dot" style="background:{{ m.color }}"></span>{{ m.name }}</span><div class="muted mono" style="font-size:12px">{{ m.path }}</div></td>
+            <td class="muted">{{ m.kind }}</td><td class="muted">{{ m.vendor or "" }}</td>
+            <td class="n">{{ "before tracing" if m.before_trace else ("%.1f s"|format(m.t)) }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+</section>
+{% endblock %}
+
+{% block footer %}
+<h4>How this was measured</h4>
+<p>DiagnostIQ Trace watched the app through Event Tracing for Windows (ETW), the same kernel instrumentation Windows'
+  own performance tools use. Nothing is injected into the app, so it works with any app, including Microsoft Store apps.
+  It records every file operation with its duration, registry access, network transfer, process and thread start, and
+  DLL load made by the app and the processes it starts.</p>
+<ul>
+  <li>File timings run from the moment the request reaches Windows until it completes, so they show real waiting on the disk or cache.</li>
+  <li>Files and registry keys that were already open before tracing are named by reading the app's open handles when tracing starts. Pages of memory-mapped files (usually DLLs and resources) have no handle, so they are grouped together.</li>
+  <li>Registry lookups that return "not found" are mostly optional settings Windows checks; they only matter when the same one repeats many times.</li>
+  <li>This shows what the app asked Windows to do, not which of its own functions asked. Function-level detail needs the program to be built with DiagnostIQ (Mode A).</li>
+  <li>Your Windows user name is replaced with &lt;user&gt; in paths.</li>
+</ul>
+{% endblock %}
