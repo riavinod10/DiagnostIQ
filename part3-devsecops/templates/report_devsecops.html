@@ -34,6 +34,9 @@
   .diff .add { color:#4be0b0; } .diff .del { color:#ff9a8f; } .diff .hd { color:#b36bff; }
   .sev { display:inline-flex; align-items:center; gap:7px; font-variant-numeric:tabular-nums; font-weight:600; }
   .arrow { color:var(--ink-3); padding:0 4px; }
+  td.ver { white-space:nowrap !important; word-break:normal !important; overflow-wrap:normal !important; }
+  .eff { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; white-space:nowrap; background:var(--track); color:var(--ink-2); }
+  .eff.needed { background:#fde8e8; color:#b4232a; } .eff.optional { background:#fdf1dc; color:#9a5b00; } .eff.clear { background:#efe7fe; color:#5b21b6; }
   @media print { .diff { white-space:pre-wrap; word-break:break-all; } }
 </style>
 
@@ -68,18 +71,25 @@
 
 {% if upgrades %}
 <section>
-  <div class="sh"><h2>Upgrades</h2></div>
+  <div class="sh"><h2>Upgrades and what they meant for the code</h2><span class="note">checked by undoing each code change and re-running the tests</span></div>
   <div class="card">
     <table>
-      <thead><tr><th>Package</th><th>Version</th><th>Why</th><th>Fixes</th></tr></thead>
+      <thead><tr><th>Package</th><th>Version</th><th>Effect on the app</th><th>Evidence</th></tr></thead>
       <tbody>
-      {% for u in upgrades %}
-        <tr><td><b>{{ u.package }}</b>{% if u.major_jump %} <span class="chip medium">major version</span>{% endif %}</td>
-          <td class="mono">{{ u.current }}<span class="arrow">→</span><b>{{ u.to }}</b></td>
-          <td class="muted">{{ u.strategy }}</td><td class="mono" style="font-size:12.5px">{{ u.fixes|join(", ") or "–" }}</td></tr>
+      {% for u in upgrades %}{% set e = u.effect %}
+        <tr><td><b>{{ u.package }}</b>{% if u.major_jump %} <span class="chip medium">major version</span>{% endif %}
+            <div class="muted" style="font-size:12px">{{ u.strategy }}</div></td>
+          <td class="mono ver">{{ u.current }}<span class="arrow">→</span><b>{{ u.to }}</b></td>
+          <td>{% if e %}<span class="eff {{ e.label }}">{{ e.verdict }}</span>{% else %}<span class="muted">not checked</span>{% endif %}</td>
+          <td style="font-size:12.5px">{% if e %}
+            {% for c in e.checks %}<div><code>{{ c.file }}</code>: {% if c.needed and e.key in c.blamed %}without the change the tests fail with <span class="mono">{{ c.errors[0] if c.errors else "an error" }}</span>{% elif c.needed %}its {{ e.package }} import replaces the one that broke{% else %}changed, but the tests also pass without it{% endif %}</div>{% endfor %}
+            {% if not e.checks and e.calls %}<div>App uses {% for c in e.calls[:4] %}<code>{{ c.name }}</code> <span class="muted">({{ c.where }})</span>{{ ", " if not loop.last }}{% endfor %}; tests pass.</div>{% endif %}
+            {% if not e.checks and not e.calls %}<div class="muted">{% if e.via %}Installed for {{ e.via|join(", ") }}; the app does not import it.{% else %}The app does not import it.{% endif %}</div>{% endif %}
+          {% else %}<span class="muted">{{ u.fixes|join(", ") or "–" }}</span>{% endif %}</td></tr>
       {% endfor %}
       </tbody>
     </table>
+    {% if fix and fix.impact and fix.impact.packages %}<p class="muted" style="font-size:12.5px;margin:10px 0 0">This is only as strong as the test suite. The CVEs each upgrade fixes are listed in the vulnerabilities table below.</p>{% endif %}
   </div>
 </section>
 {% endif %}
@@ -95,7 +105,6 @@
 <section>
   <div class="sh"><h2>AI analysis</h2>{% if ai_used %}<span class="badge">AI-written{% if model %} &middot; {{ model }}{% endif %}</span>{% else %}<span class="badge off">facts only &middot; AI unavailable</span>{% endif %}</div>
   <div class="card ai">{{ narrative | safe }}</div>
-  {% if plan and plan.ai_notes %}<div class="card ai" style="margin-top:12px"><h2>Upgrade risk notes</h2>{{ plan.ai_notes | e | replace("\n", "<br>") | safe }}</div>{% endif %}
 </section>
 
 {% if chart %}
@@ -174,7 +183,7 @@
   <li><b>Inventory</b> reads the pinned versions from the project's requirements file.</li>
   <li><b>Vulnerabilities</b> asks the OSV database which advisories affect each version, merges duplicates under their CVE, and takes the CVSS score from NIST's National Vulnerability Database. When NIST has not scored a CVE itself, the score NIST lists from the reporting organisation is used, and failing that it is calculated from the advisory's CVSS vector. The source is shown for every score.</li>
   <li><b>The gate</b> is plain code: any vulnerability at CVSS {{ "%.1f"|format(r.threshold) }} or above, or without any score, fails the build.</li>
-  <li><b>Advisor</b> picks the latest stable release of each vulnerable package, keeps the smallest safe version as a fallback, and checks with pip that the new set installs together. The AI adds notes on likely breaking changes.</li>
-  <li><b>Fix and re-test</b> installs the upgrades in a clean environment and runs the tests. If they fail, the AI may change the application's code (never its tests) up to twice; if that is not enough, the smallest safe versions are tried. The upgraded project is scanned again before anything is proposed.</li>
+  <li><b>Advisor</b> picks the latest stable release of each vulnerable package, keeps the smallest safe version as a fallback, and checks with pip that the new set installs together.</li>
+  <li><b>Fix and re-test</b> installs the upgrades in a clean environment and runs the tests. If they fail, the AI may change the application's code (never its tests) up to twice; if that is not enough, the smallest safe versions are tried. Each code change is then undone on its own and the tests re-run, so the report shows which upgrade really needed it and the error it prevents. The upgraded project is scanned again before anything is proposed.</li>
 </ul>
 {% endblock %}

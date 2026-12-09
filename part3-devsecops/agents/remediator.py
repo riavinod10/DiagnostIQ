@@ -9,7 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from agents import gate, inventory, reqfile, vulns
+from agents import gate, impact, inventory, reqfile, vulns
 
 SYSTEM = ("You fix Python application code after dependency upgrades. You change as little as possible, keep "
           "behaviour identical, never edit tests and never add comments. You reply with JSON only.")
@@ -138,6 +138,14 @@ def run(project, inv, plan, out_dir, threshold=7.0, ask=None, apply=False, offli
               "strategy": success["strategy"] if success else None, "applied": False, "diff": "", "files_changed": []}
     if not success:
         return result
+    log("  remediator: checking which code changes the upgrade really needed")
+    new_code = {rel: (app_dir / rel).read_text(encoding="utf-8") for rel in original_code}
+    try:
+        effects = impact.run(app_dir, venv_python(venv), plan, original_code, new_code, lambda: run_tests(app_dir, venv))
+    except Exception as e:
+        effects = {"packages": [], "file_checks": [], "error": str(e)}
+    for c in effects["file_checks"]:
+        log(f"  remediator: without the change to {c['file']} the tests {'fail: ' + (c['errors'][0] if c['errors'] else 'see report') if c['needed'] else 'still pass'}")
     log("  remediator: re-scanning the upgraded project")
     inv_after = inventory.run(app_dir)
     vul_after = vulns.run(inv_after, offline=offline)
@@ -149,7 +157,7 @@ def run(project, inv, plan, out_dir, threshold=7.0, ask=None, apply=False, offli
         if new != old:
             diffs.append(udiff(old, new, rel))
             changed.append(rel)
-    result.update(inventory_after=inv_after, vulns_after=vul_after, gate_after=gate_after,
+    result.update(impact=effects, inventory_after=inv_after, vulns_after=vul_after, gate_after=gate_after,
                   diff="\n".join(d for d in diffs if d), files_changed=changed)
     if apply and gate_after["passed"]:
         for rel in changed:

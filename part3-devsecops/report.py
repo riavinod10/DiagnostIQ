@@ -31,6 +31,9 @@ def facts(r):
         code = [f for f in fix["files_changed"] if not f.endswith(".txt")]
         if code:
             lines.append(f"Code files changed by the fix agent so tests pass: {', '.join(code)}.")
+        for e in (fix.get("impact") or {}).get("packages", []):
+            ev = [f"{c['file']}: tests fail without the change ({c['errors'][0] if c['errors'] else 'error'})" for c in e["checks"] if c["needed"] and e["key"] in c["blamed"]]
+            lines.append(f"Checked effect of {e['package']} upgrade on the code: {e['verdict']}" + (f" - {'; '.join(ev)}" if ev else ""))
         if fix.get("gate_after"):
             lines.append(f"Gate after: {'PASS' if fix['gate_after']['passed'] else 'FAIL'} - {fix['gate_after']['reason']}")
     return "\n".join(lines)
@@ -61,8 +64,9 @@ def build(r, out_dir, ask=None):
     upgrades = []
     if fix:
         targets = fix.get("targets", {})
+        effects = {e["key"]: e for e in (fix.get("impact") or {}).get("packages", [])}
         for p in r["plan"]["plans"]:
-            upgrades.append({**p, "to": targets.get(p["key"], p["target"])})
+            upgrades.append({**p, "to": targets.get(p["key"], p["target"]), "effect": effects.get(p["key"])})
     sources = {}
     for f in findings:
         sources[f["score_source"]] = sources.get(f["score_source"], 0) + 1

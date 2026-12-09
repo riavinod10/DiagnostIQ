@@ -8,10 +8,6 @@ from packaging.version import InvalidVersion, Version
 
 from agents import reqfile, sources
 
-SYSTEM = ("You are a senior Python engineer reviewing dependency upgrades for security fixes. Be specific and brief. "
-          "Only name a breaking change if you are certain it is documented in the project's changelog. Never guess "
-          "parameter or signature changes. If you are not certain, write 'no breaking changes known for typical use'.")
-
 
 def _v(s):
     try:
@@ -35,20 +31,7 @@ def resolve(requirements_text):
         return p.returncode == 0, msg[-3000:]
 
 
-def ai_notes(plans, ask):
-    if not ask or not plans:
-        return None
-    lines = [f"- {p['package']}: {p['current']} -> {p['target']} (fixes {', '.join(p['fixes']) or 'dependency conflict'})"
-             for p in plans]
-    prompt = ("These Python dependency upgrades are planned to remove security vulnerabilities:\n" + "\n".join(lines) +
-              "\n\nFor each package write one Markdown bullet: '**name** - risk level (low/medium/high) - the API changes "
-              "between these versions that commonly break code, and what to change'. Then one sentence on which "
-              "upgrade is most likely to need code changes. Under 180 words.")
-    text = ask(prompt, SYSTEM)
-    return text.strip() or None
-
-
-def run(inventory, vuln_result, offline=False, ask=None, log=print):
+def run(inventory, vuln_result, offline=False, log=print):
     by_key = {}
     for f in vuln_result["findings"]:
         by_key.setdefault(f["key"], []).append(f)
@@ -96,5 +79,4 @@ def run(inventory, vuln_result, offline=False, ask=None, log=print):
                 log(f"  advisor: {p['name']} also has to move to {latest} so the set installs together")
             if not added:
                 break
-    notes = ai_notes(plans, ask)
-    return {"agent": "advisor", "plans": plans, "resolution": resolution, "ai_notes": notes}
+    return {"agent": "advisor", "plans": plans, "resolution": resolution}

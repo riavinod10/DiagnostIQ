@@ -264,3 +264,13 @@ a.btn { text-decoration: none; display: inline-block; }
   .tile .v { font-size: 32px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+.agents { margin: 18px 0 16px; padding-left: 22px; color: var(--ink-2); font-size: 14.5px; display: flex; flex-direction: column; gap: 6px; }
+.agents b { color: var(--ink); font-weight: 600; }
+.agents li::marker { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+#sec-body .counters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.log { background: #181818; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 0 0 18px; max-height: 210px; overflow: auto;
+  font: 12.5px/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace; color: var(--ink-3); white-space: pre-wrap; overflow-wrap: anywhere; }
+.log .b { color: var(--coral); } .log .ok { color: var(--ink); } .log .a { color: var(--ink); }
+.result .pip.fixed { background: var(--violet); }
+@media (max-width: 720px) { #sec-body .counters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

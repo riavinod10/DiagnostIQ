@@ -31,7 +31,9 @@ P2 = ROOT / "part2-sysmon"
 CT_ETW = P1 / "etwtrace" / "ct-etw.exe"
 P1_OUT, P1_REPORTS = P1 / "out", P1 / "reports"
 P2_SESSIONS, P2_REPORTS = P2 / "sessions", P2 / "reports"
-REPORT_DIRS = [P1_REPORTS, P2_REPORTS]
+P3 = ROOT / "part3-devsecops"
+P3_DEMO, P3_REPORTS = P3 / "demo-app", P3 / "reports"
+REPORT_DIRS = [P1_REPORTS, P2_REPORTS, P3_REPORTS]
 IS_WINDOWS = platform.system() == "Windows"
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if IS_WINDOWS else 0
 
@@ -423,6 +425,99 @@ class TraceJob(Job):
                 self.stop_file.unlink(missing_ok=True)
 
 
+class SecurityJob(Job):
+    STEPS = {"scan": ["Reading the dependencies", "Looking up vulnerabilities and CVSS scores", "Writing the report"],
+             "fix": ["Reading the dependencies", "Looking up vulnerabilities and CVSS scores", "Choosing safe versions",
+                     "Upgrading, testing and repairing", "Writing the report"]}
+
+    def start(self, req):
+        if self.busy():
+            return "A security check is already running."
+        mode = "fix" if req.get("mode") == "fix" else "scan"
+        if req.get("project") in (None, "", "demo"):
+            project, label = P3_DEMO, "demo-app"
+        else:
+            project = Path(str(req["project"]).strip().strip('"')).expanduser()
+            if not project.is_dir():
+                return "That folder doesn't exist."
+            if not any((project / n).exists() for n in ("requirements.txt", "requirements-prod.txt", "requirements/base.txt")):
+                return "That folder has no requirements.txt to check."
+            label = project.name
+        try:
+            threshold = float(req.get("threshold") or 7.0)
+        except ValueError:
+            return "The CVSS limit must be a number."
+        s = load_settings()
+        args = [sys.executable, "-u", str(P3 / "pipeline.py"), mode, "--project", str(project), "--threshold", str(threshold),
+                *(["--apply"] if mode == "fix" and req.get("apply") else []), *ai_flags(s)]
+        self.reset(state="running", mode=mode, label=label, threshold=threshold, apply=bool(req.get("apply")),
+                   steps=self.STEPS[mode], at=0, lookups=0, log=[], step="Starting", started=time.time())
+        threading.Thread(target=self.work, args=(args, ai_env(s)), daemon=True).start()
+        return None
+
+    def stop(self):
+        p = getattr(self, "proc", None)
+        if p and p.poll() is None:
+            self.stopped = True
+            p.kill()
+
+    def work(self, args, env):
+        self.stopped = False
+        steps = self.get()["steps"]
+        results = report = None
+        try:
+            self.proc = p = subprocess.Popen(args, cwd=str(ROOT), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                             text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+            for raw in p.stdout:
+                line = raw.rstrip()
+                if not line.strip():
+                    continue
+                st = self.get()
+                upd = {"log": (st["log"] + [line])[-60:]}
+                m = re.match(r"Agent (\d)", line)
+                if m:
+                    upd["at"] = min(int(m.group(1)) - 1, len(steps) - 2)
+                    upd["step"] = steps[upd["at"]]
+                if "NIST NVD lookup" in line:
+                    upd["lookups"] = st["lookups"] + 1
+                if line.startswith("Gate (CVSS"):
+                    upd["gate_line"] = line
+                if line.startswith("Results saved to"):
+                    results = Path(line.split("Results saved to", 1)[1].strip())
+                    upd.update(at=len(steps) - 1, step=steps[-1])
+                if line.startswith("Report saved to"):
+                    report = Path(line.split("Report saved to", 1)[1].strip())
+                self.set(**upd)
+            p.wait()
+            if self.stopped:
+                raise RuntimeError("Stopped before it finished.")
+            if not results or not results.exists():
+                tail = [l for l in self.get()["log"] if l.strip()]
+                raise RuntimeError(tail[-1] if tail else "The security check stopped without saving results.")
+            r = json.loads(results.read_text(encoding="utf-8"))
+            g, fix = r["before"]["gate"], r.get("fix")
+            out = {"blocking": len(g["blocking"]), "total": len(r["before"]["vulns"]["findings"]), "worst": g["worst"],
+                   "passed": g["passed"], "reason": g["reason"]}
+            if fix:
+                ga = fix.get("gate_after") or {}
+                out.update(fixed=bool(fix["success"] and ga.get("passed")), fix_ok=fix["success"], applied=fix.get("applied"),
+                           worst_after=ga.get("worst"), reason_after=ga.get("reason"),
+                           files=[f for f in fix.get("files_changed", []) if not f.endswith(".txt")],
+                           upgrades=len(r["plan"]["plans"]))
+            pdf = None
+            if report and report.exists():
+                self.set(state="pdf", step="Making the PDF")
+                try:
+                    pdf = rel(make_pdf(report))
+                except Exception:
+                    pdf = None
+            self.set(state="done", step="Finished", report=rel(report) if report and report.exists() else None, pdf=pdf, result=out)
+        except Exception as e:
+            self.set(state="error", step=str(e))
+        finally:
+            self.proc = None
+
+
 def rel(p):
     return Path(p).resolve().relative_to(ROOT).as_posix()
 
@@ -440,10 +535,10 @@ TS = re.compile(r"(\d{8})_(\d{6})")
 def report_info(p):
     stem = p.stem.replace("_report", "")
     kind = ("trace" if stem.startswith(("etw_", "apitrace_")) else "profile" if stem.startswith("calltrace") else
-            "monitor" if stem.startswith("session_") else "other")
+            "monitor" if stem.startswith("session_") else "security" if stem.startswith("devsecops_") else "other")
     m = TS.search(stem)
     when = datetime.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S") if m else datetime.fromtimestamp(p.stat().st_mtime)
-    head = p.read_text(encoding="utf-8", errors="replace")[:60000]
+    head = p.read_text(encoding="utf-8", errors="replace")[:800000]
     t = re.search(r"<title>(.*?)</title>", head, re.S)
     name = html.unescape(t.group(1)).split("·")[-1].strip() if t else stem
     tag = re.search(r'<span class="tag( [a-z]+)?">(.*?)</span>', head)
@@ -461,9 +556,12 @@ def report_info(p):
         title = f"{name} traced"
     elif kind == "profile":
         title = f"{name} profiled"
+    elif kind == "security":
+        title = f"{name} {'fixed' if '_fix_' in stem and not found else 'fix attempt' if '_fix_' in stem else 'security scan'}"
     else:
         title = name
-    label = {"trace": "app trace", "monitor": "system monitor", "profile": "function-level profile"}.get(kind, "report")
+    label = {"trace": "app trace", "monitor": "system monitor", "profile": "function-level profile",
+             "security": "dependency security"}.get(kind, "report")
     return {"path": rel(p), "title": title, "kind": kind, "label": label, "when": when.isoformat(timespec="seconds"),
             "found": found, "tag": tag.group(2) if tag else "", "verdict": verdict[:180],
             "pdf": p.with_suffix(".pdf").exists()}
@@ -570,7 +668,7 @@ def status():
         "admin": is_admin(), "tracer": CT_ETW.exists(), "pdf_engine": find_pdf_engine(), "windows": IS_WINDOWS,
         "python": platform.python_version(), "host": socket.gethostname(),
         "builtin_ai": have_env, "ai_mode": s["ai_mode"],
-        "folders": {"App traces": str(P1_REPORTS), "System monitor": str(P2_REPORTS)},
+        "folders": {"App traces": str(P1_REPORTS), "System monitor": str(P2_REPORTS), "Dependency security": str(P3_REPORTS)},
     }
 
 
@@ -595,6 +693,7 @@ def test_ai(s):
 LIVE = None
 SAVE = SaveJob()
 TRACE = TraceJob()
+SECURITY = SecurityJob()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -645,6 +744,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(SAVE.get())
         if path == "/api/trace":
             return self.send_json(TRACE.get())
+        if path == "/api/security":
+            return self.send_json(SECURITY.get())
         if path == "/api/processes":
             return self.send_json(list_processes())
         if path == "/api/reports":
@@ -685,6 +786,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": not err, "error": err, **TRACE.get()}, 200 if not err else 400)
         if path == "/api/trace/stop":
             TRACE.stop()
+            return self.send_json({"ok": True})
+        if path == "/api/security":
+            err = SECURITY.start(data)
+            return self.send_json({"ok": not err, "error": err, **SECURITY.get()}, 200 if not err else 400)
+        if path == "/api/security/stop":
+            SECURITY.stop()
             return self.send_json({"ok": True})
         if path == "/api/settings":
             if "api_key" in data and data["api_key"].startswith("•"):

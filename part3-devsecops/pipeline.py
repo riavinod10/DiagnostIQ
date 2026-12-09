@@ -58,6 +58,31 @@ def save(name, data):
     return p
 
 
+def tests_line(fix):
+    for a in reversed(fix["attempts"]):
+        if a.get("counts") and a["ok"]:
+            return f"{a['counts']['passed']} tests passed on the upgraded versions"
+    return "no passing test run recorded"
+
+
+def impact_evidence(e):
+    parts = []
+    for c in e["checks"]:
+        if c["needed"] and e["key"] in c["blamed"]:
+            err = c["errors"][0] if c["errors"] else "tests fail"
+            parts.append(f"`{c['file']}`: without the change, {err}")
+        elif c["needed"]:
+            parts.append(f"`{c['file']}`: its {e['package']} import replaces the one that broke")
+        else:
+            parts.append(f"`{c['file']}` changed; tests also pass without it")
+    if not parts and e["calls"]:
+        names = sorted({c["name"] for c in e["calls"]})
+        parts.append("app uses " + ", ".join(f"`{n}`" for n in names[:4]) + "; tests pass")
+    if not parts:
+        parts.append(f"installed for {', '.join(e['via'])}" if e["via"] else "not imported by the app")
+    return "; ".join(parts).replace("|", "\\|")
+
+
 def pr_body(project, before, plan, fix):
     lines = ["## DiagnostIQ security upgrade", "",
              f"The dependency gate blocked **{Path(project).name}**: {before['gate']['reason']}", "",
@@ -73,8 +98,14 @@ def pr_body(project, before, plan, fix):
                 lines.append(f"> {a['detail']}")
     ga = fix["gate_after"]
     lines += ["", f"**Gate after the upgrade:** {'PASS' if ga['passed'] else 'FAIL'} - {ga['reason']}"]
-    if plan.get("ai_notes"):
-        lines += ["", "### Upgrade notes (AI)", plan["ai_notes"]]
+    effects = (fix.get("impact") or {}).get("packages") or []
+    if effects:
+        lines += ["", "### What each upgrade means for the code",
+                  "Checked, not guessed: each code change was undone on its own and the tests run again.", "",
+                  "| Package | Effect on the app | Evidence |", "|---|---|---|"]
+        for e in effects:
+            lines.append(f"| {e['package']} {e['from']} → {e['to']} | {e['verdict']} | {impact_evidence(e)} |")
+    lines += ["", f"_Only as strong as the test suite: {tests_line(fix)}._"]
     lines += ["", "_Opened automatically by the DiagnostIQ DevSecOps agents._"]
     return "\n".join(lines) + "\n"
 
@@ -104,7 +135,7 @@ def main():
             log("Nothing to fix: the gate already passes.")
         else:
             log("Agent 3 · advisor: choosing safe versions")
-            plan = advisor.run(inv, vul, offline=args.offline, ask=ask, log=log)
+            plan = advisor.run(inv, vul, offline=args.offline, log=log)
             for p in plan["plans"]:
                 log(f"  {p['package']}: {p['current']} -> {p['target']} ({p['strategy']}; smallest fix {p['minimal']})")
             if not plan["resolution"]["ok"]:

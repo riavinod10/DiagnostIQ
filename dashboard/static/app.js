@@ -16,6 +16,7 @@ const state = {
   series: { cpu: [], mem: [], disk: [], net: [] }, flags: { cpu: [], mem: [], disk: [], net: [] }, times: [], noticed: [],
   procs: [], quick: null, sel: null, src: "running", showBg: false,
   reports: [], kind: "all", trace: { state: "idle" }, traceHidden: false, settings: null,
+  sec: { state: "idle" }, secHidden: false, secSrc: "demo",
 };
 
 function niceMax(v) {
@@ -395,6 +396,109 @@ function renderRun() {
   $("run-again").onclick = () => { state.traceHidden = true; renderRun(); updateStart(); };
 }
 
+function secBusy() { return BUSY.includes(state.sec.state); }
+
+function updateSecButtons() {
+  const ok = state.secSrc === "demo" || $("sec-path").value.trim().length > 2;
+  $("sec-scan").disabled = $("sec-fix").disabled = !ok || secBusy();
+}
+
+async function startSecurity(mode) {
+  if (!state.connected) return needServer();
+  const body = { mode, threshold: Number($("sec-limit").value), apply: $("sec-apply").checked,
+    project: state.secSrc === "demo" ? "demo" : $("sec-path").value.trim().replace(/^"|"$/g, "") };
+  try {
+    state.sec = await api("/api/security", { method: "POST", body: JSON.stringify(body) });
+    state.secHidden = false;
+    renderSecurity();
+    pollSecurity();
+  } catch (e) {
+    toast("Couldn't start the check", esc(e.message), "bad");
+  }
+}
+
+let secTimer;
+async function pollSecurity() {
+  clearTimeout(secTimer);
+  if (!state.connected) return;
+  try { state.sec = await api("/api/security"); } catch (e) { }
+  if (state.view === "security") renderSecurity();
+  updateSecButtons();
+  if (secBusy()) secTimer = setTimeout(pollSecurity, 1000);
+  else if (state.sec.state === "done") loadReports();
+}
+
+function logLine(l) {
+  const cls = /^\s*BLOCK|FAIL|warning|failed/.test(l) ? "b" : /PASS|passed|no known/.test(l) ? "ok" : /^Agent \d/.test(l) ? "a" : "";
+  return `<span class="${cls}">${esc(l)}</span>`;
+}
+
+function cvss(v) { return v == null ? "–" : Number(v).toFixed(1); }
+
+function renderSecurity() {
+  const t = state.sec, body = $("sec-body");
+  const st = state.secHidden ? "idle" : (t.state || "idle");
+  $("sec-step").textContent = BUSY.includes(st) ? "working" : st === "done" ? "finished" : "";
+  if (st === "idle") {
+    body.innerHTML = `<div class="run-empty">${progressDots(0, 24)}<p>Choose the demo app or a folder, then press <b>Scan</b> to see what would block the build, or <b>Scan and fix</b> to let the agents repair it.</p></div>`;
+    return;
+  }
+  if (BUSY.includes(st)) {
+    const steps = t.steps || [];
+    const at = st === "pdf" ? steps.length : (t.at || 0);
+    const secs = Math.round(Date.now() / 1000 - (t.started || Date.now() / 1000));
+    const log = (t.log || []).slice(-40);
+    body.innerHTML = `<p class="run-title">${t.mode === "fix" ? "Scanning and fixing" : "Scanning"} ${esc(t.label)}</p>
+      <p class="run-sub">${esc(st === "pdf" ? "Making the PDF" : t.step)}${t.lookups ? ` · ${t.lookups} CVE${t.lookups === 1 ? "" : "s"} looked up at NIST` : ""} · ${secs} s</p>
+      <ol class="steps">${steps.map((n, i) => `<li class="${i < at ? "done" : i === at ? "now" : ""}"><span class="pip" aria-hidden="true"></span>${esc(n)}</li>`).join("")}</ol>
+      <pre class="log" id="sec-log">${log.map(logLine).join("\n") || "Starting…"}</pre>
+      <div class="actions"><button class="btn danger" id="sec-stop">Stop</button></div>`;
+    const lg = $("sec-log"); lg.scrollTop = lg.scrollHeight;
+    $("sec-stop").onclick = () => api("/api/security/stop", { method: "POST" }).then(() => { $("sec-stop").disabled = true; $("sec-stop").textContent = "Stopping…"; });
+    return;
+  }
+  if (st === "done") {
+    const r = t.result || {};
+    let pip = "", head, sub;
+    if (t.mode === "fix" && r.fixed) {
+      pip = "fixed";
+      head = `Fixed: the gate now passes`;
+      sub = `${r.upgrades} package${r.upgrades === 1 ? "" : "s"} upgraded${r.files && r.files.length ? `, ${r.files.join(", ")} repaired` : ""}, tests pass. ${r.applied ? "The changes were written into the project." : "Nothing in the project was changed; the report shows the proposed changes."}`;
+    } else if (r.passed) {
+      head = `Passes: nothing at or above CVSS ${cvss(t.threshold)}`;
+      sub = r.total ? `${r.total} lower-severity issue${r.total === 1 ? "" : "s"} in the report.` : "No known vulnerabilities.";
+    } else {
+      pip = "found";
+      head = `Build blocked: ${r.blocking} vulnerabilit${r.blocking === 1 ? "y" : "ies"} at or above CVSS ${cvss(t.threshold)}`;
+      const noAi = (t.log || []).some(l => l.includes("AI unavailable"));
+      sub = t.mode !== "fix" ? r.reason : noAi ? "The upgrades break the app's code, and the AI that repairs it isn't available. Check the AI connection in Settings, then try again." :
+        "The fix agent could not make the tests pass. The report shows each attempt.";
+    }
+    const after = t.mode === "fix" ? `<div class="counter"><div class="k">Highest after</div><div class="v">${r.fix_ok ? (r.worst_after == null ? "0" : cvss(r.worst_after)) : "–"}</div></div>` :
+      `<div class="counter"><div class="k">CVSS limit</div><div class="v">${cvss(t.threshold)}</div></div>`;
+    body.innerHTML = `<p class="run-title">${esc(t.label)}</p>
+      <div class="result"><span class="pip ${pip}" aria-hidden="true"></span><div><b>${esc(head)}</b><span>${esc(sub)}</span></div></div>
+      <div class="counters">
+        <div class="counter"><div class="k">Vulnerabilities</div><div class="v">${r.total ?? "–"}</div></div>
+        <div class="counter"><div class="k">Blocking</div><div class="v">${r.blocking ?? "–"}</div></div>
+        <div class="counter"><div class="k">Highest CVSS</div><div class="v">${cvss(r.worst)}</div></div>
+        ${after}
+      </div>
+      <div class="actions">
+        ${t.report ? `<a class="btn go" href="/report/${t.report}" target="_blank" rel="noopener">Open report</a><button class="btn" id="sec-pdf">Download PDF</button>` : ""}
+        ${t.mode !== "fix" && !r.passed ? `<button class="btn" id="sec-tofix">Scan and fix</button>` : `<button class="btn" id="sec-again">Check again</button>`}
+      </div>`;
+    if (t.report) $("sec-pdf").onclick = () => pdfButton($("sec-pdf"), t.report);
+    if ($("sec-tofix")) $("sec-tofix").onclick = () => startSecurity("fix");
+    if ($("sec-again")) $("sec-again").onclick = () => { state.secHidden = true; renderSecurity(); updateSecButtons(); };
+    return;
+  }
+  body.innerHTML = `<p class="run-title">The check didn't finish</p><p class="err">${esc(t.step)}</p>
+    ${(t.log || []).length ? `<pre class="log">${t.log.slice(-12).map(logLine).join("\n")}</pre>` : ""}
+    <div class="actions"><button class="btn" id="sec-again">Try again</button></div>`;
+  $("sec-again").onclick = () => { state.secHidden = true; renderSecurity(); updateSecButtons(); };
+}
+
 async function pdfButton(btn, path) {
   const label = btn.textContent;
   btn.disabled = true;
@@ -499,7 +603,7 @@ function renderFacts() {
 }
 
 function show(view) {
-  if (!["live", "trace", "reports", "settings"].includes(view)) view = "live";
+  if (!["live", "trace", "security", "reports", "settings"].includes(view)) view = "live";
   state.view = view;
   document.querySelectorAll(".view").forEach(v => { v.hidden = v.dataset.view !== view; });
   document.querySelectorAll(".rail a").forEach(a => {
@@ -507,6 +611,7 @@ function show(view) {
   });
   if (view === "live") renderLive();
   if (view === "trace") { loadProcs(); pollTrace(); renderRun(); }
+  if (view === "security") { renderSecurity(); updateSecButtons(); pollSecurity(); }
   if (view === "reports") loadReports();
   if (view === "settings") loadSettings();
   window.scrollTo(0, 0);
@@ -561,6 +666,19 @@ function wire() {
     const p = state.procs.find(x => x.name === state.quick);
     startTrace({ name: state.quick, title: p ? p.title : state.quick, seconds: 30 });
   });
+
+  $("sec-src").addEventListener("click", e => {
+    const s = e.target.dataset.src;
+    if (!s) return;
+    state.secSrc = s;
+    document.querySelectorAll("#sec-src button").forEach(b => b.setAttribute("aria-pressed", b.dataset.src === s));
+    $("sec-folder").hidden = s !== "folder";
+    $("sec-demo-note").hidden = s !== "demo";
+    updateSecButtons();
+  });
+  $("sec-path").addEventListener("input", updateSecButtons);
+  $("sec-scan").addEventListener("click", () => startSecurity("scan"));
+  $("sec-fix").addEventListener("click", () => startSecurity("fix"));
 
   $("report-seg").addEventListener("click", e => {
     const k = e.target.dataset.kind;
@@ -629,6 +747,8 @@ async function boot() {
   if (state.connected) {
     try { state.trace = await api("/api/trace"); } catch (e) { }
     if (traceBusy()) pollTrace();
+    try { state.sec = await api("/api/security"); } catch (e) { }
+    if (secBusy()) pollSecurity();
   }
   show(location.hash.slice(1) || "live");
   loadReports();

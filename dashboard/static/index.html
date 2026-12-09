@@ -27,6 +27,10 @@
       <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="8" r="2"/><circle cx="8" cy="8" r="2"/><circle class="lit" cx="14" cy="8" r="2"/><circle cx="20" cy="2" r="2"/><circle cx="20" cy="14" r="2"/></g></svg>
       Trace
     </a>
+    <a href="#security" data-nav="security">
+      <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle cx="8" cy="2" r="2"/><circle cx="14" cy="2" r="2"/><circle cx="5" cy="8" r="2"/><circle cx="11" cy="8" r="2"/><circle cx="17" cy="8" r="2"/><circle cx="5" cy="14" r="2"/><circle class="lit" cx="11" cy="14" r="2"/><circle cx="17" cy="14" r="2"/></g></svg>
+      Security
+    </a>
     <a href="#reports" data-nav="reports">
       <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="2" r="2"/><circle cx="8" cy="2" r="2"/><circle cx="14" cy="2" r="2"/><circle cx="2" cy="8" r="2"/><circle cx="8" cy="8" r="2"/><circle cx="2" cy="14" r="2"/><circle class="lit" cx="8" cy="14" r="2"/></g></svg>
       Reports
@@ -154,6 +158,51 @@
       </div>
     </section>
 
+    <section class="view" data-view="security" aria-labelledby="security-h" hidden>
+      <div class="top">
+        <div>
+          <h1 id="security-h">Check a project's dependencies</h1>
+          <p>Four agents read the project's requirements, look up every known vulnerability and its CVSS score at NIST, and block the build when a score reaches the limit. Scan and fix also upgrades the packages, runs the tests and repairs the code.</p>
+        </div>
+      </div>
+      <div class="trace-grid">
+        <section class="panel" aria-labelledby="sec-choose-h">
+          <header><h2 id="sec-choose-h">What to check</h2></header>
+          <div class="trace-body">
+            <div class="seg wide" role="group" aria-label="Project" id="sec-src">
+              <button data-src="demo" aria-pressed="true">The demo app</button>
+              <button data-src="folder" aria-pressed="false">A folder on this PC</button>
+            </div>
+            <p class="hint" id="sec-demo-note">A small Python app pinned to old package versions, included with DiagnostIQ so there is something to find.</p>
+            <div id="sec-folder" hidden>
+              <label class="field-label" for="sec-path">Project folder (with a requirements.txt)</label>
+              <input class="search" id="sec-path" placeholder="D:\Projects\my-app" spellcheck="false">
+            </div>
+            <ol class="agents">
+              <li><b>Inventory</b> reads the exact version of every package.</li>
+              <li><b>Vulnerabilities</b> checks each version against OSV and takes the CVSS score from NIST NVD.</li>
+              <li><b>Advisor</b> picks safe versions that install together.</li>
+              <li><b>Fix and re-test</b> upgrades in a clean environment, runs the tests, repairs the code if they break, and scans again.</li>
+            </ol>
+            <label class="check"><input type="checkbox" id="sec-apply"> Write the fix into the project folder</label>
+            <p class="hint">Off: the report shows the proposed changes and nothing in the project is touched.</p>
+            <div class="trace-row">
+              <label for="sec-limit" class="aside">Block the build at CVSS</label>
+              <select id="sec-limit"><option value="9">9.0 critical</option><option value="7" selected>7.0 high</option><option value="4">4.0 medium</option></select>
+              <span class="spacer"></span>
+              <button class="btn" id="sec-scan">Scan</button>
+              <button class="btn go" id="sec-fix">Scan and fix</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel run" aria-live="polite" aria-labelledby="sec-run-h">
+          <header><h2 id="sec-run-h">Result</h2><span class="aside" id="sec-step"></span></header>
+          <div class="run-body" id="sec-body"></div>
+        </section>
+      </div>
+    </section>
+
     <section class="view" data-view="reports" aria-labelledby="reports-h" hidden>
       <div class="top">
         <div>
@@ -165,6 +214,7 @@
           <button data-kind="trace" aria-pressed="false">App traces</button>
           <button data-kind="monitor" aria-pressed="false">System monitor</button>
           <button data-kind="profile" aria-pressed="false">Function profiles</button>
+          <button data-kind="security" aria-pressed="false">Security</button>
         </div>
       </div>
       <section class="panel reports big"><ul id="all-reports"></ul></section>
