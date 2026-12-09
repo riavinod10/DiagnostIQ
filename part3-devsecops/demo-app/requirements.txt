@@ -1,6 +1,6 @@
-requests==2.19.1
-urllib3==1.23
-PyYAML==5.3
-Jinja2==2.11.2
-MarkupSafe==1.1.1
-sqlparse==0.4.1
+requests==2.34.2
+urllib3==2.8.0
+PyYAML==6.0.4
+Jinja2==3.1.6
+MarkupSafe==3.0.4
+sqlparse==0.6.1
