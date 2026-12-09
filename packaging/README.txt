@@ -7,6 +7,9 @@ http://127.0.0.1:8765 and the black window shows that it is running.
 Close that window to stop DiagnostIQ.
 
 Live       watches CPU, memory, disk and network and flags anything unusual.
+Profile    runs a program built with DiagnostIQ's C library and records every
+           function call: how often, how long, memory and call stacks, then
+           finds the slow functions. A demo program is included.
 Trace      records the files, registry settings and network connections of
            any app, then writes a report.
 Security   checks a Python project's dependencies against NIST NVD and

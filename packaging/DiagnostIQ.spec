@@ -11,7 +11,9 @@ FOLDERS = ["dashboard", "common", "part1-calltrace", "part2-sysmon", "part3-devs
 SKIP_DIRS = {"__pycache__", ".venv", "venv", ".pytest_cache", "out", "reports", "sessions", ".cache"}
 SKIP_PART1 = {"spike", "demo", "apitrace", "lib"}
 SKIP_EXT = {".pyc", ".c", ".h", ".obj", ".o", ".bat", ".pdb", ".ilk", ".lib", ".exp", ".pdf"}
-TOOLS = [ROOT / "part1-calltrace" / "etwtrace" / "ct-etw.exe"]
+TOOLS = [ROOT / "part1-calltrace" / "etwtrace" / "ct-etw.exe",
+         ROOT / "part1-calltrace" / "demo" / "demo_app.exe",
+         ROOT / "part1-calltrace" / "demo" / "demo_app.pdb"]
 
 
 def project_files():
@@ -50,7 +52,7 @@ def third_party_imports(files):
 FILES = list(project_files())
 missing = [t for t in TOOLS if not t.exists()]
 if missing:
-    raise SystemExit("Build the tracer first (part1-calltrace\\etwtrace\\build.bat). Missing: " + ", ".join(map(str, missing)))
+    raise SystemExit("Build the tracer (part1-calltrace\\etwtrace\\build.bat) and the demo app (part1-calltrace\\demo\\build.bat) first. Missing: " + ", ".join(map(str, missing)))
 
 a = Analysis([str(ROOT / "packaging" / "launcher.py")], pathex=[], binaries=[], datas=[],
              hiddenimports=third_party_imports(FILES), hookspath=[], runtime_hooks=[],

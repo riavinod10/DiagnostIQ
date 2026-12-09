@@ -33,6 +33,12 @@ def fmt_ms(v):
     return f"{v / 1000:.2f} s" if v >= 1000 else (f"{v:.1f} ms" if v >= 1 else f"{v * 1000:.1f} µs")
 
 
+def fmt_us(us):
+    if us >= 1000:
+        return fmt_ms(us / 1000)
+    return f"{us:.1f} µs" if us >= 1 else f"{us * 1000:.0f} ns"
+
+
 def fmt_bytes(b):
     if b >= 1048576:
         return f"{b / 1048576:.1f} MB"
@@ -107,7 +113,7 @@ def analyze(data):
         if f["count"] >= 10000 and f["avg_self_us"] < 50:
             findings.append({"kind": "chatty", "title": "Chatty function", "severity": "medium", "function": f["name"],
                              "location": f"{f['file']}:{f['line']}", "metric": f"{f['count']:,} calls",
-                             "text": f"Called {f['count']:,} times at {f['avg_self_us']:.2f} µs each "
+                             "text": f"Called {f['count']:,} times at about {fmt_us(f['avg_self_us'])} each "
                                      f"({fmt_ms(f['self_ms'])} in total). Each call is cheap, but the call itself has a cost; "
                                      f"batching, caching or moving it out of the loop removes most of it."})
             break

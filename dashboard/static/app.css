@@ -274,3 +274,19 @@ a.btn { text-decoration: none; display: inline-block; }
 .log .b { color: var(--coral); } .log .ok { color: var(--ink); } .log .a { color: var(--ink); }
 .result .pip.fixed { background: var(--violet); }
 @media (max-width: 720px) { #sec-body .counters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.fn-list { list-style: none; margin: 4px 0 18px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.fn-list li { display: grid; grid-template-columns: minmax(0, 1fr) 176px 150px; gap: 14px; align-items: center; }
+.fn-list .meter { justify-self: start; }
+.fn-list .n { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fn-list .n small { display: block; color: var(--ink-3); font-weight: 400; font-size: 12.5px; }
+.fn-list .m { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); font-size: 14px; white-space: nowrap; }
+.fn-list .m b { color: var(--ink); font-weight: 600; }
+.sub-h { font-size: 14px; color: var(--ink-2); font-weight: 500; margin: 0 0 10px; }
+.flist { list-style: none; margin: 0 0 18px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.flist li { display: grid; grid-template-columns: 10px 1fr; gap: 10px; align-items: baseline; font-size: 14.5px; color: var(--ink-2); }
+.flist .pip { width: 8px; height: 8px; border-radius: 50%; background: var(--ring); transform: translateY(-1px); }
+.flist .pip.high { background: var(--mint); } .flist b { color: var(--ink); font-weight: 600; }
+#prof-body .counters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 720px) { #prof-body .counters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fn-list li { grid-template-columns: 1fr; gap: 4px; } .fn-list .m { text-align: left; } }
+.fn-list .flag { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--mint); margin-right: 7px; transform: translateY(-2px); }

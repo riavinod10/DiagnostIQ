@@ -23,6 +23,10 @@
       <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="14" r="2"/><circle cx="8" cy="14" r="2"/><circle cx="8" cy="8" r="2"/><circle cx="14" cy="14" r="2"/><circle cx="14" cy="8" r="2"/><circle class="lit" cx="14" cy="2" r="2"/><circle cx="20" cy="14" r="2"/></g></svg>
       Live
     </a>
+    <a href="#profile" data-nav="profile">
+      <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="2" r="2"/><circle cx="8" cy="2" r="2"/><circle cx="14" cy="2" r="2"/><circle cx="20" cy="2" r="2"/><circle cx="2" cy="8" r="2"/><circle cx="8" cy="8" r="2"/><circle cx="2" cy="14" r="2"/><circle class="lit" cx="8" cy="14" r="2"/><circle cx="14" cy="14" r="2"/></g></svg>
+      Profile
+    </a>
     <a href="#trace" data-nav="trace">
       <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="8" r="2"/><circle cx="8" cy="8" r="2"/><circle class="lit" cx="14" cy="8" r="2"/><circle cx="20" cy="2" r="2"/><circle cx="20" cy="14" r="2"/></g></svg>
       Trace
@@ -105,6 +109,50 @@
         <section class="panel reports" aria-labelledby="recent-title">
           <header><h2 id="recent-title">Recent reports</h2><a class="aside link" href="#reports">See all</a></header>
           <ul id="recent"></ul>
+        </section>
+      </div>
+    </section>
+
+    <section class="view" data-view="profile" aria-labelledby="profile-h" hidden>
+      <div class="top">
+        <div>
+          <h1 id="profile-h">Profile an app's functions</h1>
+          <p>DiagnostIQ's C library sits inside the program and records every function call: how often it ran, how long it took, how much memory it allocated and which calls led to it. Then the report finds the slow functions and explains why.</p>
+        </div>
+      </div>
+      <div class="trace-grid">
+        <div class="stack">
+          <section class="panel" aria-labelledby="prof-choose-h">
+            <header><h2 id="prof-choose-h">What to profile</h2></header>
+            <div class="trace-body">
+              <div class="seg wide" role="group" aria-label="Program" id="prof-src">
+                <button data-src="demo" aria-pressed="true">The demo app</button>
+                <button data-src="own" aria-pressed="false">My own program</button>
+              </div>
+              <p class="hint" id="prof-demo-note">A small C program, included with DiagnostIQ, with five problems built in: a blocking wait, a CPU hotspot, a memory leak, a function called 120,000 times and deep recursion. It runs for under a second.</p>
+              <div id="prof-own" hidden>
+                <label class="field-label" for="prof-path">Program built with the library (.exe)</label>
+                <input class="search" id="prof-path" placeholder="D:\Projects\my-app\my_app.exe" spellcheck="false">
+                <label class="field-label" for="prof-args">Arguments (optional)</label>
+                <input class="search" id="prof-args" spellcheck="false">
+                <p class="hint">Build it with <code>clang -g -gcodeview -finstrument-functions</code>, link <code>calltrace.c</code>, and call <code>ct_start()</code> and <code>ct_stop()</code> around the part to measure. Add <code>#define CT_WRAP_MALLOC</code> before including <code>calltrace.h</code> to record memory.</p>
+              </div>
+              <div class="trace-row">
+                <span class="aside">Records every call while the program runs.</span>
+                <span class="spacer"></span>
+                <button class="btn go" id="prof-start">Run and profile</button>
+              </div>
+            </div>
+          </section>
+          <section class="panel reports" aria-labelledby="prof-recent-h">
+            <header><h2 id="prof-recent-h">Recent profiles</h2><a class="aside link" href="#reports" id="prof-all">See all</a></header>
+            <ul id="prof-recent"></ul>
+          </section>
+        </div>
+
+        <section class="panel run" aria-live="polite" aria-labelledby="prof-run-h">
+          <header><h2 id="prof-run-h">Result</h2><span class="aside" id="prof-step"></span></header>
+          <div class="run-body" id="prof-body"></div>
         </section>
       </div>
     </section>

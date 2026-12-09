@@ -17,6 +17,7 @@ const state = {
   procs: [], quick: null, sel: null, src: "running", showBg: false,
   reports: [], kind: "all", trace: { state: "idle" }, traceHidden: false, settings: null,
   sec: { state: "idle" }, secHidden: false, secSrc: "demo",
+  prof: { state: "idle" }, profHidden: false, profSrc: "demo",
 };
 
 function niceMax(v) {
@@ -149,12 +150,12 @@ function renderField() {
   $("field-title").textContent = `Last ${cols} seconds`;
 }
 
-function meter(frac, n = 20) {
+function meter(frac, n = 20, color = C.dot) {
   const filled = Math.max(0, Math.min(frac, 1)) * n;
   let out = `<svg class="meter" width="${n * 11}" height="10" viewBox="0 0 ${n * 11} 10" aria-hidden="true">`;
   for (let i = 0; i < n; i++) {
     const x = i * 11 + 5;
-    if (i < Math.floor(filled)) out += `<circle cx="${x}" cy="5" r="4" fill="${C.dot}"/>`;
+    if (i < Math.floor(filled)) out += `<circle cx="${x}" cy="5" r="4" fill="${color}"/>`;
     else if (i === Math.floor(filled) && filled - i >= 0.5) out += `<circle cx="${x}" cy="5" r="3.3" fill="none" stroke="${C.ring}" stroke-width="1.4"/>`;
     else out += `<circle cx="${x}" cy="5" r="1.2" fill="${C.dim}"/>`;
   }
@@ -396,6 +397,101 @@ function renderRun() {
   $("run-again").onclick = () => { state.traceHidden = true; renderRun(); updateStart(); };
 }
 
+function profBusy() { return BUSY.includes(state.prof.state); }
+
+function updateProfButton() {
+  const ok = state.profSrc === "demo" ? (!state.status || state.status.profiler !== false) : $("prof-path").value.trim().length > 4;
+  $("prof-start").disabled = !ok || profBusy();
+}
+
+async function startProfile() {
+  if (!state.connected) return needServer();
+  const own = state.profSrc === "own";
+  const body = { program: own ? $("prof-path").value.trim().replace(/^"|"$/g, "") : "demo", args: own ? $("prof-args").value.trim() : "" };
+  try {
+    state.prof = await api("/api/profile", { method: "POST", body: JSON.stringify(body) });
+    state.profHidden = false;
+    renderProfile();
+    pollProfile();
+  } catch (e) {
+    toast("Couldn't start the profile", esc(e.message), "bad");
+  }
+}
+
+let profTimer;
+async function pollProfile() {
+  clearTimeout(profTimer);
+  if (!state.connected) return;
+  try { state.prof = await api("/api/profile"); } catch (e) { }
+  if (state.view === "profile") renderProfile();
+  updateProfButton();
+  if (profBusy()) profTimer = setTimeout(pollProfile, 700);
+  else if (state.prof.state === "done") loadReports();
+}
+
+function fmtMs(v) {
+  if (v >= 1000) return `${(v / 1000).toFixed(2)} s`;
+  if (v >= 10) return `${v.toFixed(0)} ms`;
+  if (v >= 0.1) return `${v.toFixed(1)} ms`;
+  return `${(v * 1000).toFixed(0)} µs`;
+}
+
+function renderProfile() {
+  const t = state.prof, body = $("prof-body");
+  const st = state.profHidden ? "idle" : (t.state || "idle");
+  $("prof-step").textContent = BUSY.includes(st) ? "working" : st === "done" ? "finished" : "";
+  if (st === "idle") {
+    const missing = state.status && state.status.profiler === false;
+    body.innerHTML = `<div class="run-empty">${progressDots(0, 24)}<p>${missing ? "The demo app has not been built on this PC yet. Run <code>part1-calltrace\\demo\\build.bat</code>, or profile your own program." :
+      "Press <b>Run and profile</b>. The program runs with the library inside it, then DiagnostIQ shows where the time and memory went and what to fix."}</p></div>`;
+    return;
+  }
+  if (BUSY.includes(st)) {
+    const steps = t.steps || [];
+    const at = st === "pdf" ? steps.length : (t.at || 0);
+    const secs = Math.round(Date.now() / 1000 - (t.started || Date.now() / 1000));
+    body.innerHTML = `<p class="run-title">Profiling ${esc(t.label)}</p>
+      <p class="run-sub">${esc(st === "pdf" ? "Making the PDF" : t.step)} · ${secs} s</p>
+      <ol class="steps">${steps.map((n, i) => `<li class="${i < at ? "done" : i === at ? "now" : ""}"><span class="pip" aria-hidden="true"></span>${esc(n)}</li>`).join("")}</ol>
+      ${(t.log || []).length ? `<pre class="log">${t.log.slice(-12).map(esc).join("\n")}</pre>` : ""}
+      ${st === "running" ? `<div class="actions"><button class="btn danger" id="prof-stop">Stop</button></div>` : ""}`;
+    if ($("prof-stop")) $("prof-stop").onclick = () => api("/api/profile/stop", { method: "POST" }).then(() => { $("prof-stop").disabled = true; $("prof-stop").textContent = "Stopping…"; });
+    return;
+  }
+  if (st === "done") {
+    const r = t.result || {};
+    const flagged = new Set((r.findings || []).filter(f => f.severity === "high" || f.severity === "medium").map(f => f.function));
+    const top = r.top || [], max = Math.max(...top.map(f => f.self_ms), 0.001);
+    const calls = Math.round((r.events || 0) / 2);
+    body.innerHTML = `<p class="run-title">${esc(r.program || t.label)} profiled</p>
+      <div class="result"><span class="pip ${r.found ? "found" : ""}" aria-hidden="true"></span><div><b>${esc(r.verdict)}</b><span>${r.found ? `${(r.findings || []).length} problem${(r.findings || []).length === 1 ? "" : "s"} found. The report explains each one and what to change.` : "Nothing stood out in this run."}</span></div></div>
+      <div class="counters">
+        <div class="counter" data-tip="Time spent in the program's own functions, with the cost of measuring subtracted"><div class="k">Time in traced code</div><div class="v">${fmtMs(r.self_ms || 0)}</div></div>
+        <div class="counter"><div class="k">Calls recorded</div><div class="v">${calls.toLocaleString()}</div></div>
+        <div class="counter"><div class="k">On CPU</div><div class="v">${fmtMs(r.cpu_ms || 0)}</div></div>
+        <div class="counter"><div class="k">Waiting</div><div class="v">${fmtMs(r.wait_ms || 0)}</div></div>
+      </div>
+      <p class="sub-h">Where the time went</p>
+      <ul class="fn-list">${top.map(f => `<li data-tip="<b>${esc(f.name)}</b><br>${fmtMs(f.self_ms)} in the function itself, ${fmtMs(f.cpu_ms)} of it on the CPU">
+        <span class="n">${flagged.has(f.name) ? `<i class="flag" aria-label="has a problem"></i>` : ""}${esc(f.name)}<small>${esc(f.where)}</small></span>
+        ${meter(f.self_ms / max, 16, flagged.has(f.name) ? C.mint : C.dot)}
+        <span class="m"><b>${fmtMs(f.self_ms)}</b> · ${f.count.toLocaleString()} call${f.count === 1 ? "" : "s"}</span></li>`).join("")}</ul>
+      ${(r.findings || []).length ? `<p class="sub-h">Problems found</p><ul class="flist">${r.findings.map(f => `<li><span class="pip ${f.severity}" aria-hidden="true"></span><span><b>${esc(f.title)}</b> in ${esc(f.function)} · ${esc(f.metric)}</span></li>`).join("")}</ul>` : ""}
+      <div class="actions">
+        <a class="btn go" href="/report/${t.report}" target="_blank" rel="noopener">Open report with AI analysis</a>
+        <button class="btn" id="prof-pdf">Download PDF</button>
+        <button class="btn" id="prof-again">Profile again</button>
+      </div>`;
+    $("prof-pdf").onclick = () => pdfButton($("prof-pdf"), t.report);
+    $("prof-again").onclick = () => { state.profHidden = true; renderProfile(); updateProfButton(); };
+    return;
+  }
+  body.innerHTML = `<p class="run-title">The profile didn't finish</p><p class="err">${esc(t.step)}</p>
+    ${(t.log || []).length ? `<pre class="log">${t.log.slice(-12).map(esc).join("\n")}</pre>` : ""}
+    <div class="actions"><button class="btn" id="prof-again">Try again</button></div>`;
+  $("prof-again").onclick = () => { state.profHidden = true; renderProfile(); updateProfButton(); };
+}
+
 function secBusy() { return BUSY.includes(state.sec.state); }
 
 function updateSecButtons() {
@@ -534,6 +630,8 @@ function reportRow(r, full) {
 }
 
 function renderReports() {
+  const profiles = state.reports.filter(r => r.kind === "profile").slice(0, 4);
+  $("prof-recent").innerHTML = profiles.map(r => reportRow(r, false)).join("") || `<li class="empty-row">No profiles yet. Press Run and profile.</li>`;
   const recent = state.reports.slice(0, 5);
   $("recent").innerHTML = recent.map(r => reportRow(r, false)).join("") || `<li class="empty-row">No reports yet. Press Save PDF report, or trace an app.</li>`;
   const list = state.reports.filter(r => state.kind === "all" || r.kind === state.kind);
@@ -597,13 +695,14 @@ function renderFacts() {
     <dt>Computer</dt><dd>${esc(s.host)}</dd>
     <dt>Administrator</dt>${yes(s.admin, "Yes, app tracing works", "No, app tracing needs administrator")}
     <dt>App tracer</dt>${yes(s.tracer, "Ready", "Not built yet")}
+    <dt>Function profiler</dt>${yes(s.profiler, "Demo app ready", "Demo app not built yet")}
     <dt>PDF reports</dt>${yes(!!s.pdf_engine, esc((s.pdf_engine || "").split("\\").pop() === "msedge.exe" ? "Microsoft Edge" : "Google Chrome"), "Needs Microsoft Edge or Chrome")}
-    <dt>Built-in AI</dt>${yes(s.builtin_ai, "Available", "Not set up")}
+    <dt>Built-in AI</dt>${yes(s.builtin_ai, s.builtin_source === "env" ? "Available, using this PC's .env" : "Available, through the DiagnostIQ relay", "Not set up")}
     ${Object.entries(s.folders).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}`;
 }
 
 function show(view) {
-  if (!["live", "trace", "security", "reports", "settings"].includes(view)) view = "live";
+  if (!["live", "profile", "trace", "security", "reports", "settings"].includes(view)) view = "live";
   state.view = view;
   document.querySelectorAll(".view").forEach(v => { v.hidden = v.dataset.view !== view; });
   document.querySelectorAll(".rail a").forEach(a => {
@@ -611,6 +710,7 @@ function show(view) {
   });
   if (view === "live") renderLive();
   if (view === "trace") { loadProcs(); pollTrace(); renderRun(); }
+  if (view === "profile") { renderProfile(); updateProfButton(); pollProfile(); loadReports(); }
   if (view === "security") { renderSecurity(); updateSecButtons(); pollSecurity(); }
   if (view === "reports") loadReports();
   if (view === "settings") loadSettings();
@@ -666,6 +766,20 @@ function wire() {
     const p = state.procs.find(x => x.name === state.quick);
     startTrace({ name: state.quick, title: p ? p.title : state.quick, seconds: 30 });
   });
+
+  $("prof-src").addEventListener("click", e => {
+    const s = e.target.dataset.src;
+    if (!s) return;
+    state.profSrc = s;
+    document.querySelectorAll("#prof-src button").forEach(b => b.setAttribute("aria-pressed", b.dataset.src === s));
+    $("prof-own").hidden = s !== "own";
+    $("prof-demo-note").hidden = s !== "demo";
+    updateProfButton();
+  });
+  $("prof-path").addEventListener("input", updateProfButton);
+  $("prof-start").addEventListener("click", startProfile);
+  $("prof-all").addEventListener("click", () => { state.kind = "profile"; document.querySelectorAll("#report-seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.kind === "profile")); });
+  $("prof-recent").addEventListener("click", onReportClick);
 
   $("sec-src").addEventListener("click", e => {
     const s = e.target.dataset.src;
@@ -749,6 +863,8 @@ async function boot() {
     if (traceBusy()) pollTrace();
     try { state.sec = await api("/api/security"); } catch (e) { }
     if (secBusy()) pollSecurity();
+    try { state.prof = await api("/api/profile"); } catch (e) { }
+    if (profBusy()) pollProfile();
   }
   show(location.hash.slice(1) || "live");
   loadReports();

@@ -29,6 +29,7 @@ STATIC = HERE / "static"
 P1 = ROOT / "part1-calltrace"
 P2 = ROOT / "part2-sysmon"
 CT_ETW = P1 / "etwtrace" / "ct-etw.exe"
+P1_DEMO = P1 / "demo" / "demo_app.exe"
 P1_OUT, P1_REPORTS = P1 / "out", P1 / "reports"
 P2_SESSIONS, P2_REPORTS = P2 / "sessions", P2 / "reports"
 P3 = ROOT / "part3-devsecops"
@@ -41,6 +42,7 @@ NO_WINDOW = subprocess.CREATE_NO_WINDOW if IS_WINDOWS else 0
 sys.path.insert(0, str(P2))
 sys.path.insert(0, str(ROOT))
 import collector as p2collector
+from common import relay
 
 SETTINGS_DIR = Path(os.environ.get("APPDATA", str(Path.home()))) / "DiagnostIQ"
 SETTINGS_FILE = SETTINGS_DIR / "settings.json"
@@ -78,10 +80,18 @@ def save_settings(data):
         return current
 
 
+def builtin_source():
+    if (ROOT / ".env").exists():
+        return "env"
+    return "relay" if relay.configured() else None
+
+
 def ai_env(s):
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"
-    if s["ai_mode"] == "own" and s["api_key"]:
+    if s["ai_mode"] == "builtin" and builtin_source() == "relay":
+        env.update(relay.env())
+    elif s["ai_mode"] == "own" and s["api_key"]:
         env.update(LLM_PROVIDER="api", LLM_API_BASE=s["api_base"], LLM_API_KEY=s["api_key"], LLM_MODEL=s["api_model"])
     elif s["ai_mode"] == "ollama":
         env.update(LLM_PROVIDER="ollama", OLLAMA_MODEL=s["ollama_model"])
@@ -435,6 +445,94 @@ class TraceJob(Job):
                 self.stop_file.unlink(missing_ok=True)
 
 
+class ProfileJob(Job):
+    STEPS = ["Running the program", "Analysing every function call", "Writing the report"]
+    SAVED = re.compile(r"\[calltrace\].*?Saved (.+\.json)\s*$")
+
+    def start(self, req):
+        if self.busy():
+            return "A profile is already running."
+        if req.get("program") in (None, "", "demo"):
+            exe, label = P1_DEMO, "demo_app"
+            if not exe.exists():
+                return "The demo app has not been built yet. Run part1-calltrace\\demo\\build.bat."
+        else:
+            exe = Path(str(req["program"]).strip().strip('"')).expanduser()
+            if not exe.is_file() or exe.suffix.lower() != ".exe":
+                return "Choose a program (.exe) built with DiagnostIQ's library."
+            label = exe.stem
+        args = [a.strip('"') for a in re.findall(r'"[^"]*"|\S+', str(req.get("args") or ""))]
+        self.reset(state="running", label=label, steps=self.STEPS, at=0, log=[], step=self.STEPS[0], started=time.time())
+        threading.Thread(target=self.work, args=(exe, args), daemon=True).start()
+        return None
+
+    def stop(self):
+        p = getattr(self, "proc", None)
+        if p and p.poll() is None:
+            self.stopped = True
+            p.kill()
+
+    def work(self, exe, args):
+        self.stopped = False
+        try:
+            s = load_settings()
+            env = ai_env(s)
+            env["DIQ_TRACE_OUT"] = str(P1_OUT)
+            P1_OUT.mkdir(parents=True, exist_ok=True)
+            self.proc = p = subprocess.Popen([str(exe), *args], cwd=str(exe.parent), env=env, stdout=subprocess.PIPE,
+                                             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+                                             creationflags=NO_WINDOW)
+            trace = None
+            for raw in p.stdout:
+                line = raw.rstrip()
+                if not line.strip():
+                    continue
+                m = self.SAVED.search(line)
+                if m:
+                    trace = Path(m.group(1).strip())
+                self.set(log=(self.get()["log"] + [line])[-40:])
+            code = p.wait()
+            self.proc = None
+            if self.stopped:
+                raise RuntimeError("Stopped before the program finished, so no function trace was written.")
+            if not trace or not trace.exists():
+                raise RuntimeError(f"{exe.name} finished (exit code {code}) without writing a function trace. "
+                                   "The program has to be built with DiagnostIQ's library and call ct_start() and ct_stop().")
+            self.set(state="analyzing", at=1, step=self.STEPS[1])
+            run_py(P1 / "analyze_calls.py", [str(trace)], env)
+            analysis = trace.with_name(trace.stem + "_analysis.json")
+            self.set(state="writing", at=2, step=self.STEPS[2] + ("" if s["ai_mode"] == "off" else " with AI"))
+            out = run_py(P1 / "report_calls.py", [str(analysis), *ai_flags(s)], env)
+            report = P1_REPORTS / (trace.stem + "_report.html")
+            if not report.exists():
+                report = last_path(out, ".html") or report
+            a = json.loads(analysis.read_text(encoding="utf-8"))
+            pdf = None
+            self.set(state="pdf", step="Making the PDF")
+            try:
+                pdf = rel(make_pdf(report))
+            except Exception:
+                pass
+            lead = next((f for f in a["findings"] if f["severity"] == "high"), a["findings"][0] if a["findings"] else None)
+            result = {
+                "program": a["program"], "duration_ms": round(a["duration_s"] * 1000, 1), "events": a["events"],
+                "functions": a["functions_shown"], "self_ms": round(a["total_self_ms"], 1), "cpu_ms": round(a["total_cpu_ms"], 1),
+                "wait_ms": round(a.get("total_wait_ms", 0), 1), "overflow": a["events_overflow"],
+                "top": [{"name": f["name"], "where": f"{f['file']}:{f['line']}" if f.get("file") else "", "count": f["count"],
+                         "self_ms": round(f["self_ms"], 2), "cpu_ms": round(f["self_cpu_ms"], 2), "alloc": f.get("alloc_bytes", 0)}
+                        for f in a["top_by_self"][:7]],
+                "findings": [{"severity": f["severity"], "title": f["title"], "function": f["function"], "metric": f["metric"]}
+                             for f in a["findings"][:6]],
+                "verdict": f"{lead['title']} in {lead['function']}: {lead['metric']}" if lead else "No significant problems found",
+                "found": bool(lead and lead["severity"] in ("high", "medium")),
+            }
+            self.set(state="done", step="Report ready", report=rel(report), pdf=pdf, result=result)
+        except Exception as e:
+            self.set(state="error", step=str(e))
+        finally:
+            self.proc = None
+
+
 class SecurityJob(Job):
     STEPS = {"scan": ["Reading the dependencies", "Looking up vulnerabilities and CVSS scores", "Writing the report"],
              "fix": ["Reading the dependencies", "Looking up vulnerabilities and CVSS scores", "Choosing safe versions",
@@ -672,12 +770,11 @@ def list_processes():
 
 def status():
     s = load_settings()
-    have_env = (ROOT / ".env").exists()
     return {
-        "admin": is_admin(), "tracer": CT_ETW.exists(), "pdf_engine": find_pdf_engine(), "windows": IS_WINDOWS,
+        "admin": is_admin(), "tracer": CT_ETW.exists(), "profiler": P1_DEMO.exists(), "pdf_engine": find_pdf_engine(), "windows": IS_WINDOWS,
         "python": platform.python_version(), "host": socket.gethostname(),
-        "builtin_ai": have_env, "ai_mode": s["ai_mode"],
-        "folders": {"App traces": str(P1_REPORTS), "System monitor": str(P2_REPORTS), "Dependency security": str(P3_REPORTS)},
+        "builtin_ai": builtin_source() is not None, "builtin_source": builtin_source(), "ai_mode": s["ai_mode"],
+        "folders": {"App traces and profiles": str(P1_REPORTS), "System monitor": str(P2_REPORTS), "Dependency security": str(P3_REPORTS)},
     }
 
 
@@ -703,6 +800,7 @@ LIVE = None
 SAVE = SaveJob()
 TRACE = TraceJob()
 SECURITY = SecurityJob()
+PROFILE = ProfileJob()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -755,6 +853,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(TRACE.get())
         if path == "/api/security":
             return self.send_json(SECURITY.get())
+        if path == "/api/profile":
+            return self.send_json(PROFILE.get())
         if path == "/api/processes":
             return self.send_json(list_processes())
         if path == "/api/reports":
@@ -795,6 +895,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": not err, "error": err, **TRACE.get()}, 200 if not err else 400)
         if path == "/api/trace/stop":
             TRACE.stop()
+            return self.send_json({"ok": True})
+        if path == "/api/profile":
+            err = PROFILE.start(data)
+            return self.send_json({"ok": not err, "error": err, **PROFILE.get()}, 200 if not err else 400)
+        if path == "/api/profile/stop":
+            PROFILE.stop()
             return self.send_json({"ok": True})
         if path == "/api/security":
             err = SECURITY.start(data)
