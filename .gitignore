@@ -20,3 +20,7 @@ part2-sysmon/reports/
 part1-calltrace/reports/
 calltrace_*.json
 *.folded.txt
+part3-devsecops/out/
+part3-devsecops/reports/
+part3-devsecops/.cache/
+*.pdf

@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% block title %}DiagnostIQ DevSecOps · {{ project }}{% endblock %}
+{% block eyebrow %}DiagnostIQ DevSecOps · dependency security{% endblock %}
+{% block heading %}Is <code>{{ project }}</code> safe to ship?{% endblock %}
+{% block meta %}{{ b.inventory.manifest.split('/')[-1].split('\\')[-1] }} &middot; {{ b.vulns.packages_scanned }} packages &middot; build fails at CVSS {{ "%.1f"|format(r.threshold) }} or above &middot; generated {{ generated }}{% endblock %}
+{% block verdict %}
+<div class="verdict">
+  {% if fix and fix.success and fix.gate_after.passed %}<span class="tag ok">Fixed</span>
+  <p>The build was blocked by <b>{{ b.gate.blocking|length }} vulnerabilit{{ "y" if b.gate.blocking|length == 1 else "ies" }}</b>. The agents upgraded {{ upgrades|length }} package{{ "s" if upgrades|length != 1 }}{% if fix.files_changed|length > 1 %}, repaired the code{% endif %}, the tests pass and <b>the gate now passes</b>.</p>
+  {% elif not b.gate.passed %}<span class="tag">Build blocked</span>
+  <p><b>{{ b.gate.reason }}</b>{% if fix and not fix.success %} The fix agent could not make the tests pass.{% endif %}</p>
+  {% else %}<span class="tag ok">Passes</span>
+  <p><b>No vulnerability at or above CVSS {{ "%.1f"|format(r.threshold) }}.</b> {% if findings %}{{ findings|length }} lower-severity issue{{ "s" if findings|length != 1 }} listed below.{% endif %}</p>{% endif %}
+</div>
+{% endblock %}
+
+{% block kpis %}
+<div class="kpis">
+  <div class="kpi"><div class="k">Packages scanned</div><div class="v">{{ b.vulns.packages_scanned }}</div>
+    <div class="s">{{ b.vulns.vulnerable_packages|length }} with known vulnerabilities</div></div>
+  <div class="kpi"><div class="k">Vulnerabilities</div><div class="v">{{ findings|length }}</div>
+    <div class="s">{{ b.gate.blocking|length }} at or above CVSS {{ "%.1f"|format(r.threshold) }}</div></div>
+  <div class="kpi"><div class="k">Highest CVSS before</div><div class="v">{{ "%.1f"|format(b.gate.worst) if b.gate.worst is not none else "–" }}</div>
+    <div class="s">{{ findings[0].severity|lower if findings else "nothing found" }}</div></div>
+  <div class="kpi"><div class="k">Highest CVSS after</div>
+    <div class="v">{% if fix and fix.success %}{{ "%.1f"|format(fix.gate_after.worst) if fix.gate_after.worst is not none else "0" }}{% else %}–{% endif %}</div>
+    <div class="s">{% if fix and fix.success %}{{ "gate passes" if fix.gate_after.passed else "still blocked" }}{% else %}no fix run{% endif %}</div></div>
+</div>
+{% endblock %}
+
+{% block body %}
+<style>
+  .diff { background:#1c1c1c; color:#e6e6e6; border-radius:10px; padding:14px 16px; font:12.5px/1.55 var(--mono); overflow-x:auto; white-space:pre; margin:0; }
+  .diff .add { color:#4be0b0; } .diff .del { color:#ff9a8f; } .diff .hd { color:#b36bff; }
+  .sev { display:inline-flex; align-items:center; gap:7px; font-variant-numeric:tabular-nums; font-weight:600; }
+  .arrow { color:var(--ink-3); padding:0 4px; }
+  @media print { .diff { white-space:pre-wrap; word-break:break-all; } }
+</style>
+
+<section>
+  <div class="sh"><h2>The four agents</h2><span class="note">in the order they ran</span></div>
+  <div class="findings">
+    <div class="finding info">
+      <div class="top"><span class="kind">1 · Inventory</span><span class="chip info">done</span></div>
+      <div class="metric">{{ b.inventory.packages|length }} pinned packages</div>
+      <p>Read the dependency list and recorded each exact version.{% if b.inventory.unpinned %} {{ b.inventory.unpinned|length }} package{{ "s have" if b.inventory.unpinned|length != 1 else " has" }} no exact version and cannot be checked reliably.{% endif %}</p>
+    </div>
+    <div class="finding {{ 'high' if b.gate.blocking else 'info' }}">
+      <div class="top"><span class="kind">2 · Vulnerabilities and CVSS</span><span class="chip {{ 'high' if b.gate.blocking else 'info' }}">{{ "gate failed" if not b.gate.passed else "gate passed" }}</span></div>
+      <div class="metric">{{ findings|length }} known vulnerabilit{{ "y" if findings|length == 1 else "ies" }}</div>
+      <p>Matched every version against the OSV advisory database, then took each CVSS score from NIST's National Vulnerability Database.
+        {% for k, v in sources.items() %}{{ v }} from {{ k }}{{ "; " if not loop.last else "." }}{% endfor %}</p>
+    </div>
+    <div class="finding info">
+      <div class="top"><span class="kind">3 · Advisor</span><span class="chip {{ 'info' if plan else '' }}">{{ "done" if plan else "not needed" }}</span></div>
+      {% if plan %}<div class="metric">{{ plan.plans|length }} upgrade{{ "s" if plan.plans|length != 1 }} planned</div>
+      <p>Chose the latest stable release for each vulnerable package, checked that the new set installs together{% if plan.resolution.added %} (and added {{ plan.resolution.added|join(", ") }} so it does){% endif %}, and kept the smallest safe version as a fallback.</p>
+      {% else %}<div class="metric">Nothing to plan</div><p>The gate passed, so no upgrade was needed.</p>{% endif %}
+    </div>
+    <div class="finding {{ 'info' if fix and fix.success else ('high' if fix else 'low') }}">
+      <div class="top"><span class="kind">4 · Fix and re-test</span><span class="chip {{ 'info' if fix and fix.success else ('high' if fix else '') }}">{{ ("tests pass" if fix.success else "tests fail") if fix else "not run" }}</span></div>
+      {% if fix %}<div class="metric">{% if fix.success %}{{ fix.files_changed|length }} file{{ "s" if fix.files_changed|length != 1 }} changed{% else %}Could not fix{% endif %}</div>
+      <p>Installed the upgrades in a clean environment and ran the test suite{% if fix.files_changed|length > 1 %}; when the tests broke, the AI repaired the app's code (never the tests) and the suite was run again{% endif %}. {% if fix.success %}Used the {{ fix.strategy }} versions, then re-scanned: {{ fix.gate_after.reason }}{% endif %}</p>
+      {% else %}<div class="metric">Run <code>pipeline.py fix</code></div><p>This report is a scan only.</p>{% endif %}
+    </div>
+  </div>
+</section>
+
+{% if upgrades %}
+<section>
+  <div class="sh"><h2>Upgrades</h2></div>
+  <div class="card">
+    <table>
+      <thead><tr><th>Package</th><th>Version</th><th>Why</th><th>Fixes</th></tr></thead>
+      <tbody>
+      {% for u in upgrades %}
+        <tr><td><b>{{ u.package }}</b>{% if u.major_jump %} <span class="chip medium">major version</span>{% endif %}</td>
+          <td class="mono">{{ u.current }}<span class="arrow">→</span><b>{{ u.to }}</b></td>
+          <td class="muted">{{ u.strategy }}</td><td class="mono" style="font-size:12.5px">{{ u.fixes|join(", ") or "–" }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+{% if fix and fix.diff %}
+<section>
+  <div class="sh"><h2>Changes for the pull request</h2><span class="note">{{ fix.files_changed|join(", ") }}</span></div>
+  <pre class="diff">{% for line in fix.diff.splitlines() %}{% if line.startswith("+++") or line.startswith("---") or line.startswith("@@") %}<span class="hd">{{ line }}</span>{% elif line.startswith("+") %}<span class="add">{{ line }}</span>{% elif line.startswith("-") %}<span class="del">{{ line }}</span>{% else %}{{ line }}{% endif %}
+{% endfor %}</pre>
+</section>
+{% endif %}
+
+<section>
+  <div class="sh"><h2>AI analysis</h2>{% if ai_used %}<span class="badge">AI-written{% if model %} &middot; {{ model }}{% endif %}</span>{% else %}<span class="badge off">facts only &middot; AI unavailable</span>{% endif %}</div>
+  <div class="card ai">{{ narrative | safe }}</div>
+  {% if plan and plan.ai_notes %}<div class="card ai" style="margin-top:12px"><h2>Upgrade risk notes</h2>{{ plan.ai_notes | e | replace("\n", "<br>") | safe }}</div>{% endif %}
+</section>
+
+{% if chart %}
+<section>
+  <div class="card chart">
+    <h3>CVSS score per vulnerability</h3>
+    <p class="how">Longer bar, more severe. <b>Dark red is critical (9.0+), red is high (7.0+)</b> &mdash; anything at {{ "%.1f"|format(r.threshold) }} or above blocks the build. Amber is medium, grey is low.</p>
+    <div class="scroll">{{ chart | safe }}</div>
+  </div>
+</section>
+{% endif %}
+
+<section>
+  <details class="card" open>
+    <summary>Vulnerabilities found ({{ findings|length }})</summary>
+    <div class="inner">
+      <table>
+        <thead><tr><th>Package</th><th>Vulnerability</th><th class="n">CVSS</th><th>Score from</th><th>Fixed in</th></tr></thead>
+        <tbody>
+        {% for f in findings %}
+          <tr><td><b>{{ f.package }}</b> <span class="muted mono">{{ f.version }}</span></td>
+            <td>{% if f.nvd_url %}<a href="{{ f.nvd_url }}" style="color:var(--violet)">{{ f.id }}</a>{% else %}{{ f.id }}{% endif %}
+              <div class="muted" style="font-size:12.5px">{{ f.summary[:150] }}</div></td>
+            <td class="n"><span class="sev"><span class="dot" style="background:{{ sev_color[f.severity] }}"></span>{{ "%.1f"|format(f.cvss) if f.cvss is not none else "–" }}</span>
+              <div class="muted" style="font-size:12px">{{ f.severity|lower }}</div></td>
+            <td class="muted" style="font-size:12.5px">{{ f.score_source }}{% if f.cvss_version %} · CVSS {{ f.cvss_version }}{% endif %}</td>
+            <td class="mono">{{ f.fixed_in or "no fix yet" }}</td></tr>
+        {% else %}<tr><td colspan="5" class="muted">No known vulnerabilities.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+
+  {% if fix and fix.success %}
+  <details class="card" style="margin-top:12px">
+    <summary>Still present after the upgrade ({{ after|length }})</summary>
+    <div class="inner">
+      <table>
+        <thead><tr><th>Package</th><th>Vulnerability</th><th class="n">CVSS</th><th>Fixed in</th></tr></thead>
+        <tbody>
+        {% for f in after %}
+          <tr><td><b>{{ f.package }}</b> <span class="muted mono">{{ f.version }}</span></td><td>{{ f.id }}</td>
+            <td class="n">{{ "%.1f"|format(f.cvss) if f.cvss is not none else "–" }}</td><td class="mono">{{ f.fixed_in or "no fix yet" }}</td></tr>
+        {% else %}<tr><td colspan="4" class="muted">Nothing left: every known vulnerability is fixed.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {% endif %}
+
+  {% if fix %}
+  <details class="card" style="margin-top:12px">
+    <summary>What the fix agent did, step by step ({{ fix.attempts|length }})</summary>
+    <div class="inner">
+      <table>
+        <thead><tr><th>Versions</th><th>Step</th><th>Result</th></tr></thead>
+        <tbody>
+        {% for a in fix.attempts %}
+          <tr><td class="muted">{{ a.strategy }}</td><td>{{ a.step }}</td>
+            <td>{% if a.counts %}<span class="{{ 'ok' if a.ok else 'miss' }}">{{ a.counts.passed }} passed, {{ a.counts.failed }} failing</span>
+              {% elif a.files %}<span class="ok">changed {{ a.files|join(", ") }}</span> <span class="muted">{{ a.detail }}</span>
+              {% else %}<span class="{{ 'ok' if a.ok else 'miss' }}">{{ "ok" if a.ok else "failed" }}</span> <span class="muted">{{ a.detail[:200] }}</span>{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block footer %}
+<h4>How this works</h4>
+<p>Four agents run one after another. The decisions that must be exact are made by code; AI is used where judgement helps.</p>
+<ul>
+  <li><b>Inventory</b> reads the pinned versions from the project's requirements file.</li>
+  <li><b>Vulnerabilities</b> asks the OSV database which advisories affect each version, merges duplicates under their CVE, and takes the CVSS score from NIST's National Vulnerability Database. When NIST has not scored a CVE itself, the score NIST lists from the reporting organisation is used, and failing that it is calculated from the advisory's CVSS vector. The source is shown for every score.</li>
+  <li><b>The gate</b> is plain code: any vulnerability at CVSS {{ "%.1f"|format(r.threshold) }} or above, or without any score, fails the build.</li>
+  <li><b>Advisor</b> picks the latest stable release of each vulnerable package, keeps the smallest safe version as a fallback, and checks with pip that the new set installs together. The AI adds notes on likely breaking changes.</li>
+  <li><b>Fix and re-test</b> installs the upgrades in a clean environment and runs the tests. If they fail, the AI may change the application's code (never its tests) up to twice; if that is not enough, the smallest safe versions are tried. The upgraded project is scanned again before anything is proposed.</li>
+</ul>
+{% endblock %}

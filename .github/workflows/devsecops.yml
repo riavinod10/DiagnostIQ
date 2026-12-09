@@ -1,0 +1,90 @@
+name: DevSecOps dependency gate
+
+on:
+  push:
+    paths:
+      - "part3-devsecops/**"
+      - ".github/workflows/devsecops.yml"
+  pull_request:
+    paths:
+      - "part3-devsecops/**"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "scan = check only, fix = let the agents repair the app and open a pull request"
+        type: choice
+        options: [scan, fix]
+        default: scan
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+env:
+  LLM_PROVIDER: api
+  LLM_API_BASE: https://api.groq.com/openai/v1
+  LLM_MODEL: openai/gpt-oss-120b
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  gate:
+    name: CVSS gate (fails at 7.0 or above)
+    if: github.event_name != 'workflow_dispatch' || inputs.action == 'scan'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r part3-devsecops/requirements.txt
+      - name: Agents 1 and 2 scan the dependencies
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: python part3-devsecops/pipeline.py scan
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: devsecops-scan-report
+          path: |
+            part3-devsecops/reports/
+            part3-devsecops/out/*.json
+
+  fix:
+    name: Agents fix the dependencies and open a pull request
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'fix'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r part3-devsecops/requirements.txt
+      - name: All four agents run
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: python part3-devsecops/pipeline.py fix --apply
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: devsecops-fix-report
+          path: |
+            part3-devsecops/reports/
+            part3-devsecops/out/
+      - name: Open the pull request and re-run the gate on it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="diq/security-fix-${{ github.run_number }}"
+          git config user.name "diagnostiq-agents"
+          git config user.email "diagnostiq-agents@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add part3-devsecops/demo-app
+          git commit -m "Security: upgrade vulnerable dependencies in demo-app"
+          git push origin "$branch"
+          gh pr create --base "${{ github.ref_name }}" --head "$branch" \
+            --title "Security: fix dependencies blocked by the CVSS gate" \
+            --body-file part3-devsecops/out/pr_body.md
+          gh workflow run devsecops.yml --ref "$branch" -f action=scan

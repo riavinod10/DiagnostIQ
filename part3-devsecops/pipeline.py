@@ -1,0 +1,145 @@
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent))
+
+from agents import advisor, gate, inventory, remediator, vulns
+from common.llm import LLMError, ask as llm_ask
+
+OUT = HERE / "out"
+REPORTS = HERE / "reports"
+DEFAULT_PROJECT = HERE / "demo-app"
+
+
+def make_ask(enabled, log):
+    if not enabled:
+        return None
+
+    def ask(prompt, system):
+        try:
+            return llm_ask(prompt, system, timeout=180)
+        except LLMError as e:
+            log(f"  AI unavailable: {e}")
+            return ""
+    return ask
+
+
+def scan(project, threshold, offline, log):
+    log(f"Agent 1 · inventory: reading {Path(project).name}")
+    inv = inventory.run(project)
+    log(f"  {len(inv['packages'])} pinned packages, {len(inv['unpinned'])} without an exact version")
+    log("Agent 2 · vulnerabilities: OSV advisories, CVSS from NIST NVD")
+    vul = vulns.run(inv, offline=offline, progress=lambda m: log(f"  {m}"))
+    for e in vul["errors"]:
+        log(f"  warning: {e}")
+    g = gate.evaluate(vul["findings"], threshold)
+    return inv, vul, g
+
+
+def print_findings(vul, g):
+    if not vul["findings"]:
+        print("  no known vulnerabilities")
+    for f in vul["findings"]:
+        flag = "BLOCK" if f["id"] in g["blocking"] else "     "
+        score = f"{f['cvss']:.1f}" if f["cvss"] is not None else " -- "
+        print(f"  {flag} {score:>4} {f['severity']:<8} {f['package']} {f['version']:<9} {f['id']:<18} fixed in {f['fixed_in'] or 'no fix'}  [{f['score_source']}]")
+    print(f"Gate (CVSS >= {g['threshold']:.1f}): {'PASS' if g['passed'] else 'FAIL'} - {g['reason']}")
+
+
+def save(name, data):
+    OUT.mkdir(parents=True, exist_ok=True)
+    p = OUT / name
+    p.write_text(json.dumps(data, indent=2, default=list), encoding="utf-8")
+    return p
+
+
+def pr_body(project, before, plan, fix):
+    lines = ["## DiagnostIQ security upgrade", "",
+             f"The dependency gate blocked **{Path(project).name}**: {before['gate']['reason']}", "",
+             "| Package | From | To | Why | Fixes |", "|---|---|---|---|---|"]
+    for p in plan["plans"]:
+        lines.append(f"| {p['package']} | {p['current']} | {fix.get('targets', {}).get(p['key'], p['target'])} | {p['strategy']} | {', '.join(p['fixes']) or '-'} |")
+    code = [f for f in fix["files_changed"] if not f.endswith(".txt")]
+    lines += ["", f"**Tests:** passed after upgrading ({fix['strategy']} versions)."]
+    if code:
+        lines.append(f"**Code changes made by the fix agent:** {', '.join(code)}.")
+        for a in fix["attempts"]:
+            if a["step"].startswith("ai fix") and a["ok"]:
+                lines.append(f"> {a['detail']}")
+    ga = fix["gate_after"]
+    lines += ["", f"**Gate after the upgrade:** {'PASS' if ga['passed'] else 'FAIL'} - {ga['reason']}"]
+    if plan.get("ai_notes"):
+        lines += ["", "### Upgrade notes (AI)", plan["ai_notes"]]
+    lines += ["", "_Opened automatically by the DiagnostIQ DevSecOps agents._"]
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    ap = argparse.ArgumentParser(description="DiagnostIQ DevSecOps agents")
+    ap.add_argument("command", choices=["scan", "fix"])
+    ap.add_argument("--project", default=str(DEFAULT_PROJECT))
+    ap.add_argument("--threshold", type=float, default=7.0)
+    ap.add_argument("--apply", action="store_true", help="write the fix back into the project (fix only)")
+    ap.add_argument("--no-ai", action="store_true")
+    ap.add_argument("--offline", action="store_true", help="use cached lookups only")
+    ap.add_argument("--no-report", action="store_true")
+    args = ap.parse_args()
+    log = lambda m: print(m, flush=True)
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    ask = make_ask(not args.no_ai, log)
+
+    inv, vul, g = scan(args.project, args.threshold, args.offline, log)
+    print_findings(vul, g)
+    before = {"inventory": inv, "vulns": vul, "gate": g}
+    result = {"command": args.command, "project": str(Path(args.project).resolve()), "stamp": stamp,
+              "threshold": args.threshold, "before": before}
+
+    if args.command == "fix":
+        if g["passed"]:
+            log("Nothing to fix: the gate already passes.")
+        else:
+            log("Agent 3 · advisor: choosing safe versions")
+            plan = advisor.run(inv, vul, offline=args.offline, ask=ask, log=log)
+            for p in plan["plans"]:
+                log(f"  {p['package']}: {p['current']} -> {p['target']} ({p['strategy']}; smallest fix {p['minimal']})")
+            if not plan["resolution"]["ok"]:
+                log("  warning: the upgraded set does not install cleanly:\n  " + plan["resolution"]["message"][-600:])
+            log("Agent 4 · remediator: upgrade, run tests, repair, re-scan")
+            fix = remediator.run(args.project, inv, plan, OUT, args.threshold, ask=ask, apply=args.apply,
+                                 offline=args.offline, log=log)
+            result.update(plan=plan, fix=fix)
+            if fix["success"]:
+                fix["targets"] = {p["key"]: p["target"] for p in plan["plans"]}
+                if fix["strategy"] == "minimal":
+                    fix["targets"] = {p["key"]: (p["minimal"] or p["target"]) for p in plan["plans"]}
+                print("\nAfter the upgrade:")
+                print_findings(fix["vulns_after"], fix["gate_after"])
+                body = pr_body(args.project, before, plan, fix)
+                (OUT).mkdir(parents=True, exist_ok=True)
+                (OUT / "pr_body.md").write_text(body, encoding="utf-8")
+                (OUT / "fix.diff").write_text(fix["diff"], encoding="utf-8")
+                log(f"PR description written to {OUT / 'pr_body.md'}")
+            else:
+                log("The fix agent could not make the tests pass. See the report for each attempt.")
+
+    path = save(f"devsecops_{args.command}_{stamp}.json", result)
+    log(f"Results saved to {path}")
+    if not args.no_report:
+        from report import build
+        rep = build(result, REPORTS, ask=ask)
+        log(f"Report saved to {rep}")
+
+    if args.command == "scan":
+        sys.exit(0 if g["passed"] else 1)
+    fix = result.get("fix")
+    ok = g["passed"] or bool(fix and fix["success"] and fix["gate_after"]["passed"])
+    sys.exit(0 if ok else 1)
+
+
+if __name__ == "__main__":
+    main()

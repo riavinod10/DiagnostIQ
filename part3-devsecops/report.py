@@ -1,0 +1,81 @@
+import os
+import sys
+from datetime import datetime
+from pathlib import Path
+
+import markdown
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from common import svgcharts as sc
+from common import theme
+
+SEV_COLOR = {"CRITICAL": "#b4232a", "HIGH": "#e5484d", "MEDIUM": "#e8a33b", "LOW": "#c8c8c4", "UNKNOWN": "#a3a3a3", "NONE": "#c8c8c4"}
+SYSTEM = ("You are a DevSecOps engineer writing a short security summary for developers. Use only the facts given. "
+          "Never invent CVEs, scores or versions.")
+
+
+def facts(r):
+    b = r["before"]
+    lines = [f"Project: {Path(r['project']).name}. Gate: fail the build when any CVSS >= {r['threshold']:.1f}.",
+             f"Packages scanned: {b['vulns']['packages_scanned']}. Vulnerable packages: {', '.join(b['vulns']['vulnerable_packages']) or 'none'}.",
+             f"Gate before: {'PASS' if b['gate']['passed'] else 'FAIL'} - {b['gate']['reason']}", "Vulnerabilities:"]
+    for f in b["vulns"]["findings"]:
+        lines.append(f"- {f['package']} {f['version']}: {f['id']} CVSS {f['cvss']} {f['severity']} ({f['score_source']}), fixed in {f['fixed_in']}: {f['summary'][:140]}")
+    fix = r.get("fix")
+    if fix:
+        lines.append(f"Fix result: {'success' if fix['success'] else 'failed'} using the {fix['strategy']} versions.")
+        for p in r["plan"]["plans"]:
+            lines.append(f"- {p['package']} {p['current']} -> {fix.get('targets', {}).get(p['key'], p['target'])}")
+        code = [f for f in fix["files_changed"] if not f.endswith(".txt")]
+        if code:
+            lines.append(f"Code files changed by the fix agent so tests pass: {', '.join(code)}.")
+        if fix.get("gate_after"):
+            lines.append(f"Gate after: {'PASS' if fix['gate_after']['passed'] else 'FAIL'} - {fix['gate_after']['reason']}")
+    return "\n".join(lines)
+
+
+def narrative(r, ask):
+    if not ask:
+        return None
+    prompt = (f"FACTS:\n{facts(r)}\n\nWrite Markdown with exactly these sections:\n## What was found\n2-3 sentences on the "
+              "riskiest issues and what an attacker could do.\n## What changed\n" +
+              ("2-3 sentences on the upgrade and any code change, and whether the gate now passes.\n" if r.get("fix") else
+               "Say what the fix agent would need to upgrade.\n") +
+              "## What to do next\nTwo bullets. Under 200 words. Only use facts given.")
+    text = ask(prompt, SYSTEM)
+    return text if text and "##" in text else None
+
+
+def build(r, out_dir, ask=None):
+    b = r["before"]
+    findings = b["vulns"]["findings"]
+    rows = [(f"{f['package']} · {f['id']}"[:34], f["cvss"] or 0, SEV_COLOR.get(f["severity"], sc.OTHER)) for f in findings[:14]]
+    chart = sc.hbar(rows, lambda v: f"{v:.1f}", "CVSS score per vulnerability") if rows else None
+    fix = r.get("fix")
+    after = fix.get("vulns_after", {}).get("findings", []) if fix else []
+    text = narrative(r, ask)
+    md = text or "\n".join(["## What was found", f"{len(findings)} known vulnerabilities across "
+                            f"{len(b['vulns']['vulnerable_packages'])} packages. AI summary unavailable."])
+    upgrades = []
+    if fix:
+        targets = fix.get("targets", {})
+        for p in r["plan"]["plans"]:
+            upgrades.append({**p, "to": targets.get(p["key"], p["target"])})
+    sources = {}
+    for f in findings:
+        sources[f["score_source"]] = sources.get(f["score_source"], 0) + 1
+    env = Environment(loader=FileSystemLoader([HERE / "templates", HERE.parent / "common" / "templates"]),
+                      autoescape=select_autoescape(["html"]))
+    env.globals["font_css"] = theme.font_css()
+    html = env.get_template("report_devsecops.html").render(
+        r=r, b=b, findings=findings, after=after, fix=fix, plan=r.get("plan"), upgrades=upgrades, chart=chart,
+        narrative=markdown.markdown(md, extensions=["sane_lists"]), ai_used=text is not None, sources=sources,
+        sev_color=SEV_COLOR, project=Path(r["project"]).name,
+        model=os.getenv("LLM_MODEL", "") if os.getenv("LLM_PROVIDER") == "api" else os.getenv("OLLAMA_MODEL", ""),
+        generated=datetime.now().strftime("%d %b %Y, %H:%M"))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / f"devsecops_{r['command']}_{r['stamp']}_report.html"
+    out.write_text(html, encoding="utf-8")
+    return out
