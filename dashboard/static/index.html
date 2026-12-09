@@ -9,36 +9,33 @@
 <body>
 <div class="app">
   <nav class="rail" aria-label="Sections">
-    <svg class="mark" width="34" height="34" viewBox="0 0 34 34" role="img" aria-label="DiagnostIQ">
-      <g fill="#dcdcdc">
-        <circle cx="5" cy="5" r="3"/><circle cx="13" cy="5" r="3"/><circle cx="21" cy="5" r="3"/>
-        <circle cx="5" cy="13" r="3"/><circle cx="29" cy="13" r="3"/>
-        <circle cx="5" cy="21" r="3"/><circle cx="29" cy="21" r="3"/>
-        <circle cx="5" cy="29" r="3"/><circle cx="13" cy="29" r="3"/><circle cx="21" cy="29" r="3"/>
-      </g>
-      <circle cx="17" cy="17" r="3" fill="#b36bff"/>
-    </svg>
-    <div class="wordmark" aria-hidden="true">DIQ</div>
-    <a href="#home" data-nav="home">
-      <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle class="lit" cx="11" cy="2" r="2"/><circle cx="5" cy="8" r="2"/><circle cx="17" cy="8" r="2"/><circle cx="5" cy="14" r="2"/><circle cx="11" cy="14" r="2"/><circle cx="17" cy="14" r="2"/></g></svg>
-      Start
+    <a class="home" href="#home" data-nav="home" title="DiagnostIQ: start page" aria-label="DiagnostIQ, start page">
+      <svg class="mark" width="34" height="34" viewBox="0 0 34 34" role="img" aria-label="DiagnostIQ">
+        <g fill="#dcdcdc">
+          <circle cx="5" cy="5" r="3"/><circle cx="13" cy="5" r="3"/><circle cx="21" cy="5" r="3"/>
+          <circle cx="5" cy="13" r="3"/><circle cx="29" cy="13" r="3"/>
+          <circle cx="5" cy="21" r="3"/><circle cx="29" cy="21" r="3"/>
+          <circle cx="5" cy="29" r="3"/><circle cx="13" cy="29" r="3"/><circle cx="21" cy="29" r="3"/>
+        </g>
+        <circle class="core" cx="17" cy="17" r="3"/>
+      </svg>
     </a>
-    <div class="grp" title="App performance">Part 1</div>
-    <a href="#profile" data-nav="profile">
+    <div class="grp p1" title="App performance">Part 1</div>
+    <a href="#profile" data-nav="profile" class="p1">
       <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="2" r="2"/><circle cx="8" cy="2" r="2"/><circle cx="14" cy="2" r="2"/><circle cx="20" cy="2" r="2"/><circle cx="2" cy="8" r="2"/><circle cx="8" cy="8" r="2"/><circle cx="2" cy="14" r="2"/><circle class="lit" cx="8" cy="14" r="2"/><circle cx="14" cy="14" r="2"/></g></svg>
       Profile
     </a>
-    <a href="#trace" data-nav="trace">
+    <a href="#trace" data-nav="trace" class="p1">
       <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="8" r="2"/><circle cx="8" cy="8" r="2"/><circle class="lit" cx="14" cy="8" r="2"/><circle cx="20" cy="2" r="2"/><circle cx="20" cy="14" r="2"/></g></svg>
       Trace
     </a>
-    <div class="grp" title="System health">Part 2</div>
-    <a href="#live" data-nav="live">
+    <div class="grp p2" title="System health">Part 2</div>
+    <a href="#live" data-nav="live" class="p2">
       <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="14" r="2"/><circle cx="8" cy="14" r="2"/><circle cx="8" cy="8" r="2"/><circle cx="14" cy="14" r="2"/><circle cx="14" cy="8" r="2"/><circle class="lit" cx="14" cy="2" r="2"/><circle cx="20" cy="14" r="2"/></g></svg>
       System
     </a>
-    <div class="grp" title="Dependency security">Part 3</div>
-    <a href="#security" data-nav="security">
+    <div class="grp p3" title="Dependency security">Part 3</div>
+    <a href="#security" data-nav="security" class="p3">
       <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle cx="8" cy="2" r="2"/><circle cx="14" cy="2" r="2"/><circle cx="5" cy="8" r="2"/><circle cx="11" cy="8" r="2"/><circle cx="17" cy="8" r="2"/><circle cx="5" cy="14" r="2"/><circle class="lit" cx="11" cy="14" r="2"/><circle cx="17" cy="14" r="2"/></g></svg>
       Security
     </a>
@@ -60,15 +57,17 @@
     </div>
 
     <section class="view" data-view="home" aria-labelledby="home-h" hidden>
-      <div class="top">
+      <div class="top has-field hero">
+        <canvas class="field" data-accents="p1,p2,p3" aria-hidden="true"></canvas>
         <div>
+          <p class="brand" aria-label="DiagnostIQ">DiagnostIQ</p>
           <h1 id="home-h">What do you want to find out?</h1>
-          <p>DiagnostIQ has three parts. Each answers a different question about a different thing, so start with the one that matches yours.</p>
+          <p>DiagnostIQ finds out why an app is slow, whether this PC is healthy, and whether a project's dependencies are safe to ship, then explains what it found in a report. Each part answers one of those questions, so start with the one that matches yours.</p>
         </div>
       </div>
       <div class="parts">
-        <article class="panel part">
-          <div class="part-n" aria-hidden="true">1</div>
+        <article class="panel part p1">
+          <div class="part-n" data-n="1" aria-hidden="true">1</div>
           <p class="part-tag">Part 1 · App performance</p>
           <h2>Why is this app slow?</h2>
           <p class="part-scope">Looks inside <b>one app</b>.</p>
@@ -77,17 +76,18 @@
             <a class="opt" href="#trace"><b>Trace what it does</b><span>The files, registry settings and network connections of any running app, with no rebuild. Needs administrator rights.</span></a>
           </div>
         </article>
-        <article class="panel part">
-          <div class="part-n" aria-hidden="true">2</div>
+        <article class="panel part p2">
+          <div class="part-n" data-n="2" aria-hidden="true">2</div>
           <p class="part-tag">Part 2 · System health</p>
           <h2>Is this PC healthy right now?</h2>
           <p class="part-scope">Watches the <b>whole computer</b>, not one app.</p>
           <p class="part-body">CPU, memory, disk, storage and network, live from the moment DiagnostIQ started, with anything unusual for this PC marked. Save the session as a report at any time.</p>
+          <div class="home-spark" id="home-spark"></div>
           <p class="part-live" id="home-live">Watching…</p>
           <a class="btn go" href="#live">Open the system monitor</a>
         </article>
-        <article class="panel part">
-          <div class="part-n" aria-hidden="true">3</div>
+        <article class="panel part p3">
+          <div class="part-n" data-n="3" aria-hidden="true">3</div>
           <p class="part-tag">Part 3 · Dependency security</p>
           <h2>Is this project safe to ship?</h2>
           <p class="part-scope">Checks a <b>Python project's dependencies</b>, not running software.</p>
@@ -106,7 +106,7 @@
         <div>
           <p class="part-tag">Part 2 · System health</p>
           <h1 id="live-h">This PC, right now</h1>
-          <p>DiagnostIQ is watching the whole computer's CPU, memory, disk and network. Purple marks this second; green marks anything unusual for this PC. To look inside one app instead, use <a class="link" href="#profile">Part 1</a>.</p>
+          <p>DiagnostIQ is watching the whole computer's CPU, memory, disk and network. Pink marks this second; amber marks anything unusual for this PC. To look inside one app instead, use <a class="link" href="#profile">Part 1</a>.</p>
         </div>
         <div class="session">
           <div class="clock"><span class="live" aria-hidden="true"></span>Watching for <b id="elapsed">00:00</b></div>
@@ -130,8 +130,8 @@
           <div class="legend" aria-hidden="true">
             <span><svg width="12" height="12"><circle cx="6" cy="6" r="5" fill="#dcdcdc"/></svg>full step</span>
             <span><svg width="12" height="12"><circle cx="6" cy="6" r="4.2" fill="none" stroke="#9a9a9a" stroke-width="1.6"/></svg>part of a step</span>
-            <span><svg width="12" height="12"><circle cx="6" cy="6" r="5" fill="#1fd8a4"/></svg>unusual for this PC</span>
-            <span><svg width="12" height="12"><circle cx="6" cy="6" r="5" fill="#b36bff"/></svg>this second</span>
+            <span><svg width="12" height="12"><circle cx="6" cy="6" r="5" fill="#f5c451"/></svg>unusual for this PC</span>
+            <span><svg width="12" height="12"><circle cx="6" cy="6" r="5" fill="#ff5ccd"/></svg>this second</span>
           </div>
         </section>
 
@@ -153,7 +153,8 @@
     </section>
 
     <section class="view" data-view="profile" aria-labelledby="profile-h" hidden>
-      <div class="top">
+      <div class="top has-field">
+        <canvas class="field" data-accents="p1" aria-hidden="true"></canvas>
         <div>
           <p class="part-tag">Part 1 · App performance</p>
           <h1 id="profile-h">Profile an app's functions</h1>
@@ -184,6 +185,10 @@
               </div>
             </div>
           </section>
+          <section class="panel" aria-labelledby="prof-recs-h">
+            <header><h2 id="prof-recs-h">What a profile records</h2></header>
+            <div class="trace-body" id="prof-recs"></div>
+          </section>
           <section class="panel reports" aria-labelledby="prof-recent-h">
             <header><h2 id="prof-recent-h">Recent profiles</h2><a class="aside link" href="#reports" id="prof-all">See all</a></header>
             <ul id="prof-recent"></ul>
@@ -191,14 +196,15 @@
         </div>
 
         <section class="panel run" aria-live="polite" aria-labelledby="prof-run-h">
-          <header><h2 id="prof-run-h">Result</h2><span class="aside" id="prof-step"></span></header>
+          <header><h2 id="prof-run-h">What a profile records</h2><span class="aside" id="prof-step"></span></header>
           <div class="run-body" id="prof-body"></div>
         </section>
       </div>
     </section>
 
     <section class="view" data-view="trace" aria-labelledby="trace-h" hidden>
-      <div class="top">
+      <div class="top has-field">
+        <canvas class="field" data-accents="p1" aria-hidden="true"></canvas>
         <div>
           <p class="part-tag">Part 1 · App performance</p>
           <h1 id="trace-h">Trace an app</h1>
@@ -206,8 +212,8 @@
         </div>
       </div>
       <div class="banner warn" id="admin-banner" hidden>
-        <svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="#ff7a66"/></svg>
-        <span>App tracing needs administrator rights. Close DiagnostIQ, open a terminal with <b>Run as administrator</b>, and start it again with <code>python dashboard\server.py</code>.</span>
+        <svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="#ff6a3d"/></svg>
+        <span id="admin-msg">App tracing needs administrator rights. Close DiagnostIQ, open a terminal with <b>Run as administrator</b>, and start it again with <code>python dashboard\server.py</code>.</span>
       </div>
       <div class="trace-grid">
         <section class="panel" aria-labelledby="choose-h">
@@ -240,15 +246,22 @@
           </div>
         </section>
 
-        <section class="panel run" id="run" aria-live="polite" aria-labelledby="run-h">
-          <header><h2 id="run-h">Trace</h2><span class="aside" id="run-step"></span></header>
-          <div class="run-body" id="run-body"></div>
-        </section>
+        <div class="stack">
+          <section class="panel run" id="run" aria-live="polite" aria-labelledby="run-h">
+            <header><h2 id="run-h">What a trace records</h2><span class="aside" id="run-step"></span></header>
+            <div class="run-body" id="run-body"></div>
+          </section>
+          <section class="panel reports" aria-labelledby="trace-recent-h">
+            <header><h2 id="trace-recent-h">Recent traces</h2><a class="aside link" href="#reports" id="trace-all">See all</a></header>
+            <ul id="trace-recent"></ul>
+          </section>
+        </div>
       </div>
     </section>
 
     <section class="view" data-view="security" aria-labelledby="security-h" hidden>
-      <div class="top">
+      <div class="top has-field">
+        <canvas class="field" data-accents="p3" aria-hidden="true"></canvas>
         <div>
           <p class="part-tag">Part 3 · Dependency security</p>
           <h1 id="security-h">Check a project's dependencies</h1>
@@ -256,6 +269,7 @@
         </div>
       </div>
       <div class="trace-grid">
+        <div class="stack">
         <section class="panel" aria-labelledby="sec-choose-h">
           <header><h2 id="sec-choose-h">What to check</h2></header>
           <div class="trace-body">
@@ -268,12 +282,6 @@
               <label class="field-label" for="sec-path">Project folder (with a requirements.txt)</label>
               <input class="search" id="sec-path" placeholder="D:\Projects\my-app" spellcheck="false">
             </div>
-            <ol class="agents">
-              <li><b>Inventory</b> reads the exact version of every package.</li>
-              <li><b>Vulnerabilities</b> checks each version against OSV and takes the CVSS score from NIST NVD.</li>
-              <li><b>Advisor</b> picks safe versions that install together.</li>
-              <li><b>Fix and re-test</b> upgrades in a clean environment, runs the tests, repairs the code if they break, and scans again.</li>
-            </ol>
             <label class="check"><input type="checkbox" id="sec-apply"> Write the fix into the project folder</label>
             <p class="hint">Off: the report shows the proposed changes and nothing in the project is touched.</p>
             <div class="trace-row">
@@ -286,8 +294,14 @@
           </div>
         </section>
 
+          <section class="panel reports" aria-labelledby="sec-recent-h">
+            <header><h2 id="sec-recent-h">Recent security checks</h2><a class="aside link" href="#reports" id="sec-all">See all</a></header>
+            <ul id="sec-recent"></ul>
+          </section>
+        </div>
+
         <section class="panel run" aria-live="polite" aria-labelledby="sec-run-h">
-          <header><h2 id="sec-run-h">Result</h2><span class="aside" id="sec-step"></span></header>
+          <header><h2 id="sec-run-h">How the check works</h2><span class="aside" id="sec-step"></span></header>
           <div class="run-body" id="sec-body"></div>
         </section>
       </div>
@@ -354,6 +368,12 @@
             <header><h2 id="privacy-h">Privacy</h2></header>
             <div class="settings-body">
               <label class="toggle"><input type="checkbox" id="hide_username"><span><b>Hide my Windows user name in reports</b><small>Paths like C:\Users\you\Documents become C:\Users\&lt;user&gt;\Documents, so reports are safe to share.</small></span></label>
+            </div>
+          </section>
+          <section class="panel" aria-labelledby="display-h">
+            <header><h2 id="display-h">Display</h2></header>
+            <div class="settings-body">
+              <label class="toggle"><input type="checkbox" id="motion_on" checked><span><b>Move the dot background</b><small>The dot pattern behind page headings flows on its own and reacts to the mouse. It moves a little more slowly when Windows animations are turned off. Saved on this PC straight away.</small></span></label>
             </div>
           </section>
           <section class="panel" aria-labelledby="about-h">

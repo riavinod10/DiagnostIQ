@@ -445,6 +445,43 @@ class TraceJob(Job):
                 self.stop_file.unlink(missing_ok=True)
 
 
+def profile_result(a):
+    lead = next((f for f in a["findings"] if f["severity"] == "high"), a["findings"][0] if a["findings"] else None)
+    result = {
+        "program": a["program"], "duration_ms": round(a["duration_s"] * 1000, 1), "events": a["events"],
+        "functions": a["functions_shown"], "self_ms": round(a["total_self_ms"], 1), "cpu_ms": round(a["total_cpu_ms"], 1),
+        "wait_ms": round(a.get("total_wait_ms", 0), 1), "overflow": a["events_overflow"],
+        "top": [{"name": f["name"], "where": f"{f['file']}:{f['line']}" if f.get("file") else "", "count": f["count"],
+                 "self_ms": round(f["self_ms"], 2), "cpu_ms": round(f["self_cpu_ms"], 2), "alloc": f.get("alloc_bytes", 0)}
+                for f in a["top_by_self"][:7]],
+        "findings": [{"severity": f["severity"], "title": f["title"], "function": f["function"], "metric": f["metric"]}
+                     for f in a["findings"][:6]],
+        "verdict": f"{lead['title']} in {lead['function']}: {lead['metric']}" if lead else "No significant problems found",
+        "found": bool(lead and lead["severity"] in ("high", "medium")),
+    }
+    return result
+
+
+def last_profile():
+    found = []
+    for folder in (P1_OUT, P1 / "demo"):
+        if folder.is_dir():
+            found += folder.glob("calltrace_*_analysis.json")
+    for analysis in sorted(found, key=lambda p: p.stat().st_mtime, reverse=True):
+        stem = analysis.name[:-len("_analysis.json")]
+        report = P1_REPORTS / f"{stem}_report.html"
+        if not report.exists():
+            continue
+        try:
+            a = json.loads(analysis.read_text(encoding="utf-8"))
+            result = profile_result(a)
+        except (OSError, ValueError, KeyError):
+            continue
+        pdf = report.with_suffix(".pdf")
+        return {"report": rel(report), "pdf": rel(pdf) if pdf.exists() else None, "when": analysis.stat().st_mtime, "result": result}
+    return {}
+
+
 class ProfileJob(Job):
     STEPS = ["Running the program", "Analysing every function call", "Writing the report"]
     SAVED = re.compile(r"\[calltrace\].*?Saved (.+\.json)\s*$")
@@ -513,19 +550,7 @@ class ProfileJob(Job):
                 pdf = rel(make_pdf(report))
             except Exception:
                 pass
-            lead = next((f for f in a["findings"] if f["severity"] == "high"), a["findings"][0] if a["findings"] else None)
-            result = {
-                "program": a["program"], "duration_ms": round(a["duration_s"] * 1000, 1), "events": a["events"],
-                "functions": a["functions_shown"], "self_ms": round(a["total_self_ms"], 1), "cpu_ms": round(a["total_cpu_ms"], 1),
-                "wait_ms": round(a.get("total_wait_ms", 0), 1), "overflow": a["events_overflow"],
-                "top": [{"name": f["name"], "where": f"{f['file']}:{f['line']}" if f.get("file") else "", "count": f["count"],
-                         "self_ms": round(f["self_ms"], 2), "cpu_ms": round(f["self_cpu_ms"], 2), "alloc": f.get("alloc_bytes", 0)}
-                        for f in a["top_by_self"][:7]],
-                "findings": [{"severity": f["severity"], "title": f["title"], "function": f["function"], "metric": f["metric"]}
-                             for f in a["findings"][:6]],
-                "verdict": f"{lead['title']} in {lead['function']}: {lead['metric']}" if lead else "No significant problems found",
-                "found": bool(lead and lead["severity"] in ("high", "medium")),
-            }
+            result = profile_result(a)
             self.set(state="done", step="Report ready", report=rel(report), pdf=pdf, result=result)
         except Exception as e:
             self.set(state="error", step=str(e))
@@ -771,7 +796,7 @@ def list_processes():
 def status():
     s = load_settings()
     return {
-        "admin": is_admin(), "tracer": CT_ETW.exists(), "profiler": P1_DEMO.exists(), "pdf_engine": find_pdf_engine(), "windows": IS_WINDOWS,
+        "admin": is_admin(), "frozen": FROZEN, "tracer": CT_ETW.exists(), "profiler": P1_DEMO.exists(), "pdf_engine": find_pdf_engine(), "windows": IS_WINDOWS,
         "python": platform.python_version(), "host": socket.gethostname(),
         "builtin_ai": builtin_source() is not None, "builtin_source": builtin_source(), "ai_mode": s["ai_mode"],
         "folders": {"App traces and profiles": str(P1_REPORTS), "System monitor": str(P2_REPORTS), "Dependency security": str(P3_REPORTS)},
@@ -855,6 +880,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(SECURITY.get())
         if path == "/api/profile":
             return self.send_json(PROFILE.get())
+        if path == "/api/profile/last":
+            return self.send_json(last_profile())
         if path == "/api/processes":
             return self.send_json(list_processes())
         if path == "/api/reports":
