@@ -14,7 +14,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const state = {
   connected: false, status: null, view: "live", metric: "cpu", paused: false, seq: 0, elapsed: 0, t0: Date.now(), tick: 0,
   series: { cpu: [], mem: [], disk: [], net: [] }, flags: { cpu: [], mem: [], disk: [], net: [] }, times: [], noticed: [],
-  procs: [], quick: null, sel: null, src: "running", showBg: false,
+  procs: [], sel: null, src: "running", showBg: false,
   reports: [], kind: "all", trace: { state: "idle" }, traceHidden: false, settings: null,
   sec: { state: "idle" }, secHidden: false, secSrc: "demo",
   prof: { state: "idle" }, profHidden: false, profSrc: "demo",
@@ -208,6 +208,18 @@ async function pollLive() {
     state.elapsed = Math.floor((Date.now() - state.t0) / 1000);
   }
   if (state.view === "live") renderLive();
+  if (state.view === "home") renderHomeLive();
+}
+
+function renderHomeLive() {
+  const el = $("home-live");
+  if (!el) return;
+  const last = k => { const v = state.series[k]; return v.length ? v[v.length - 1] : null; };
+  const cpu = last("cpu"), mem = last("mem");
+  const mm = String(Math.floor(state.elapsed / 60)).padStart(2, "0"), ss = String(state.elapsed % 60).padStart(2, "0");
+  const n = state.noticed.length;
+  el.textContent = cpu == null ? "Starting…" :
+    `Watching for ${mm}:${ss} · CPU ${Math.round(cpu)}% · memory ${Math.round(mem)}% · ${n ? `${n} unusual moment${n === 1 ? "" : "s"}` : "nothing unusual yet"}`;
 }
 
 function sample(i) {
@@ -271,7 +283,7 @@ const SAMPLE_PROCS = [
 async function loadProcs() {
   if (!state.connected) { state.procs = SAMPLE_PROCS; }
   else { try { state.procs = await api("/api/processes"); } catch (e) { } }
-  renderProcs(); renderQuick();
+  renderProcs();
 }
 
 function procRow(p, name, selected) {
@@ -290,12 +302,6 @@ function renderProcs() {
   const windowed = state.procs.filter(p => p.window).length;
   $("proc-count").textContent = `${windowed} apps open`;
   updateStart();
-}
-
-function renderQuick() {
-  const list = state.procs.filter(p => p.window).slice(0, 5);
-  $("quick-procs").innerHTML = list.map(p => procRow(p, "quick", state.quick)).join("") || `<li class="empty-row">No apps with a window are open.</li>`;
-  $("quick-start").disabled = !state.quick || traceBusy() || (state.status && !state.status.admin);
 }
 
 function traceBusy() { return BUSY.includes(state.trace.state); }
@@ -325,7 +331,7 @@ async function pollTrace() {
   clearTimeout(traceTimer);
   if (!state.connected) return;
   try { state.trace = await api("/api/trace"); } catch (e) { }
-  renderRun(); updateStart(); renderQuick();
+  renderRun(); updateStart();
   if (traceBusy()) traceTimer = setTimeout(pollTrace, 1000);
   else if (state.trace.state === "done") loadReports();
 }
@@ -606,9 +612,9 @@ async function pdfButton(btn, path) {
 }
 
 const SAMPLE_REPORTS = [
-  { path: "", title: "curl.exe traced", label: "app trace", kind: "trace", when: new Date().toISOString(), found: false, verdict: "No significant problems found." },
-  { path: "", title: "Calculator traced", label: "app trace", kind: "trace", when: new Date().toISOString(), found: true, verdict: "Registry probing: 23% of lookups missed." },
-  { path: "", title: "This PC, 5 min", label: "system monitor", kind: "monitor", when: new Date(Date.now() - 86400000).toISOString(), found: true, verdict: "CPU spike during a test event." },
+  { path: "", title: "curl.exe traced", label: "Part 1 · app trace", kind: "trace", when: new Date().toISOString(), found: false, verdict: "No significant problems found." },
+  { path: "", title: "Calculator traced", label: "Part 1 · app trace", kind: "trace", when: new Date().toISOString(), found: true, verdict: "Registry probing: 23% of lookups missed." },
+  { path: "", title: "This PC, 5 min", label: "Part 2 · system monitor", kind: "monitor", when: new Date(Date.now() - 86400000).toISOString(), found: true, verdict: "CPU spike during a test event." },
 ];
 
 async function loadReports() {
@@ -632,8 +638,9 @@ function reportRow(r, full) {
 function renderReports() {
   const profiles = state.reports.filter(r => r.kind === "profile").slice(0, 4);
   $("prof-recent").innerHTML = profiles.map(r => reportRow(r, false)).join("") || `<li class="empty-row">No profiles yet. Press Run and profile.</li>`;
-  const recent = state.reports.slice(0, 5);
-  $("recent").innerHTML = recent.map(r => reportRow(r, false)).join("") || `<li class="empty-row">No reports yet. Press Save PDF report, or trace an app.</li>`;
+  const system = state.reports.filter(r => r.kind === "monitor").slice(0, 5);
+  $("recent").innerHTML = system.map(r => reportRow(r, false)).join("") || `<li class="empty-row">No system reports yet. Press Save PDF report to keep this session.</li>`;
+  $("home-recent").innerHTML = state.reports.slice(0, 5).map(r => reportRow(r, false)).join("") || `<li class="empty-row">No reports yet. Pick a part above to make the first one.</li>`;
   const list = state.reports.filter(r => state.kind === "all" || r.kind === state.kind);
   $("all-reports").innerHTML = list.map(r => reportRow(r, true)).join("") ||
     `<li class="empty-row">${state.reports.length ? "No reports of this kind yet." : "No reports yet. Save one from the Live page, or trace an app."}</li>`;
@@ -702,13 +709,14 @@ function renderFacts() {
 }
 
 function show(view) {
-  if (!["live", "profile", "trace", "security", "reports", "settings"].includes(view)) view = "live";
+  if (!["home", "live", "profile", "trace", "security", "reports", "settings"].includes(view)) view = "home";
   state.view = view;
   document.querySelectorAll(".view").forEach(v => { v.hidden = v.dataset.view !== view; });
   document.querySelectorAll(".rail a").forEach(a => {
     if (a.dataset.nav === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
   if (view === "live") renderLive();
+  if (view === "home") { renderHomeLive(); loadReports(); }
   if (view === "trace") { loadProcs(); pollTrace(); renderRun(); }
   if (view === "profile") { renderProfile(); updateProfButton(); pollProfile(); loadReports(); }
   if (view === "security") { renderSecurity(); updateSecButtons(); pollSecurity(); }
@@ -741,7 +749,6 @@ function wire() {
   $("q").addEventListener("input", renderProcs);
   $("show-bg").addEventListener("change", e => { state.showBg = e.target.checked; renderProcs(); });
   $("procs").addEventListener("change", e => { state.sel = e.target.value; updateStart(); });
-  $("quick-procs").addEventListener("change", e => { state.quick = e.target.value; renderQuick(); });
   $("src-seg").addEventListener("click", e => {
     const s = e.target.dataset.src;
     if (!s) return;
@@ -761,10 +768,6 @@ function wire() {
       const p = state.procs.find(x => x.name === state.sel);
       startTrace({ name: state.sel, title: p ? p.title : state.sel, seconds });
     }
-  });
-  $("quick-start").addEventListener("click", () => {
-    const p = state.procs.find(x => x.name === state.quick);
-    startTrace({ name: state.quick, title: p ? p.title : state.quick, seconds: 30 });
   });
 
   $("prof-src").addEventListener("click", e => {
@@ -802,6 +805,8 @@ function wire() {
     renderReports();
   });
   $("recent").addEventListener("click", onReportClick);
+  $("home-recent").addEventListener("click", onReportClick);
+  $("live-all").addEventListener("click", () => { state.kind = "monitor"; document.querySelectorAll("#report-seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.kind === "monitor")); });
   $("all-reports").addEventListener("click", onReportClick);
 
   $("ai-form").addEventListener("change", e => { if (e.target.name === "ai_mode") syncAiFields(); });
@@ -866,7 +871,7 @@ async function boot() {
     try { state.prof = await api("/api/profile"); } catch (e) { }
     if (profBusy()) pollProfile();
   }
-  show(location.hash.slice(1) || "live");
+  show(location.hash.slice(1) || "home");
   loadReports();
   loadProcs();
   await pollLive();

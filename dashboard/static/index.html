@@ -19,10 +19,11 @@
       <circle cx="17" cy="17" r="3" fill="#b36bff"/>
     </svg>
     <div class="wordmark" aria-hidden="true">DIQ</div>
-    <a href="#live" data-nav="live">
-      <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="14" r="2"/><circle cx="8" cy="14" r="2"/><circle cx="8" cy="8" r="2"/><circle cx="14" cy="14" r="2"/><circle cx="14" cy="8" r="2"/><circle class="lit" cx="14" cy="2" r="2"/><circle cx="20" cy="14" r="2"/></g></svg>
-      Live
+    <a href="#home" data-nav="home">
+      <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle class="lit" cx="11" cy="2" r="2"/><circle cx="5" cy="8" r="2"/><circle cx="17" cy="8" r="2"/><circle cx="5" cy="14" r="2"/><circle cx="11" cy="14" r="2"/><circle cx="17" cy="14" r="2"/></g></svg>
+      Start
     </a>
+    <div class="grp" title="App performance">Part 1</div>
     <a href="#profile" data-nav="profile">
       <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="2" r="2"/><circle cx="8" cy="2" r="2"/><circle cx="14" cy="2" r="2"/><circle cx="20" cy="2" r="2"/><circle cx="2" cy="8" r="2"/><circle cx="8" cy="8" r="2"/><circle cx="2" cy="14" r="2"/><circle class="lit" cx="8" cy="14" r="2"/><circle cx="14" cy="14" r="2"/></g></svg>
       Profile
@@ -31,10 +32,17 @@
       <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="8" r="2"/><circle cx="8" cy="8" r="2"/><circle class="lit" cx="14" cy="8" r="2"/><circle cx="20" cy="2" r="2"/><circle cx="20" cy="14" r="2"/></g></svg>
       Trace
     </a>
+    <div class="grp" title="System health">Part 2</div>
+    <a href="#live" data-nav="live">
+      <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="14" r="2"/><circle cx="8" cy="14" r="2"/><circle cx="8" cy="8" r="2"/><circle cx="14" cy="14" r="2"/><circle cx="14" cy="8" r="2"/><circle class="lit" cx="14" cy="2" r="2"/><circle cx="20" cy="14" r="2"/></g></svg>
+      System
+    </a>
+    <div class="grp" title="Dependency security">Part 3</div>
     <a href="#security" data-nav="security">
       <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle cx="8" cy="2" r="2"/><circle cx="14" cy="2" r="2"/><circle cx="5" cy="8" r="2"/><circle cx="11" cy="8" r="2"/><circle cx="17" cy="8" r="2"/><circle cx="5" cy="14" r="2"/><circle class="lit" cx="11" cy="14" r="2"/><circle cx="17" cy="14" r="2"/></g></svg>
       Security
     </a>
+    <div class="grp-sep" aria-hidden="true"></div>
     <a href="#reports" data-nav="reports">
       <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="2" r="2"/><circle cx="8" cy="2" r="2"/><circle cx="14" cy="2" r="2"/><circle cx="2" cy="8" r="2"/><circle cx="8" cy="8" r="2"/><circle cx="2" cy="14" r="2"/><circle class="lit" cx="8" cy="14" r="2"/></g></svg>
       Reports
@@ -51,11 +59,54 @@
       <span>Not connected to DiagnostIQ, so this page shows sample data and the buttons won't do anything. Start it from the project folder with <code>python dashboard\server.py</code>.</span>
     </div>
 
+    <section class="view" data-view="home" aria-labelledby="home-h" hidden>
+      <div class="top">
+        <div>
+          <h1 id="home-h">What do you want to find out?</h1>
+          <p>DiagnostIQ has three parts. Each answers a different question about a different thing, so start with the one that matches yours.</p>
+        </div>
+      </div>
+      <div class="parts">
+        <article class="panel part">
+          <div class="part-n" aria-hidden="true">1</div>
+          <p class="part-tag">Part 1 · App performance</p>
+          <h2>Why is this app slow?</h2>
+          <p class="part-scope">Looks inside <b>one app</b>.</p>
+          <div class="opts">
+            <a class="opt" href="#profile"><b>Profile its functions</b><span>Every function call, how long it took, memory and call stacks, then the slow functions and why. For programs built with DiagnostIQ's C library; a demo program is included.</span></a>
+            <a class="opt" href="#trace"><b>Trace what it does</b><span>The files, registry settings and network connections of any running app, with no rebuild. Needs administrator rights.</span></a>
+          </div>
+        </article>
+        <article class="panel part">
+          <div class="part-n" aria-hidden="true">2</div>
+          <p class="part-tag">Part 2 · System health</p>
+          <h2>Is this PC healthy right now?</h2>
+          <p class="part-scope">Watches the <b>whole computer</b>, not one app.</p>
+          <p class="part-body">CPU, memory, disk, storage and network, live from the moment DiagnostIQ started, with anything unusual for this PC marked. Save the session as a report at any time.</p>
+          <p class="part-live" id="home-live">Watching…</p>
+          <a class="btn go" href="#live">Open the system monitor</a>
+        </article>
+        <article class="panel part">
+          <div class="part-n" aria-hidden="true">3</div>
+          <p class="part-tag">Part 3 · Dependency security</p>
+          <h2>Is this project safe to ship?</h2>
+          <p class="part-scope">Checks a <b>Python project's dependencies</b>, not running software.</p>
+          <p class="part-body">Four agents find every known vulnerability and its CVSS score at NIST, block the build at your limit, and can upgrade the packages, re-test and repair the code.</p>
+          <a class="btn go" href="#security">Check dependencies</a>
+        </article>
+      </div>
+      <section class="panel reports" aria-labelledby="home-recent-h">
+        <header><h2 id="home-recent-h">Recent reports</h2><a class="aside link" href="#reports">See all</a></header>
+        <ul id="home-recent"></ul>
+      </section>
+    </section>
+
     <section class="view" data-view="live" aria-labelledby="live-h">
       <div class="top">
         <div>
+          <p class="part-tag">Part 2 · System health</p>
           <h1 id="live-h">This PC, right now</h1>
-          <p>DiagnostIQ is watching CPU, memory, disk and network. Purple marks this second; green marks anything unusual for this PC.</p>
+          <p>DiagnostIQ is watching the whole computer's CPU, memory, disk and network. Purple marks this second; green marks anything unusual for this PC. To look inside one app instead, use <a class="link" href="#profile">Part 1</a>.</p>
         </div>
         <div class="session">
           <div class="clock"><span class="live" aria-hidden="true"></span>Watching for <b id="elapsed">00:00</b></div>
@@ -93,21 +144,9 @@
 
       <div class="tiles" id="tiles" role="group" aria-label="Current readings"></div>
 
-      <div class="lower">
-        <section class="panel" aria-labelledby="quick-title">
-          <header><h2 id="quick-title">Trace an app</h2><a class="aside link" href="#trace">All apps and options</a></header>
-          <div class="trace-body">
-            <ul class="procs short" id="quick-procs"></ul>
-            <div class="trace-row">
-              <span class="aside">Records files, registry and network for 30 seconds.</span>
-              <span class="spacer"></span>
-              <button class="btn go" id="quick-start" disabled>Start tracing</button>
-            </div>
-          </div>
-        </section>
-
+      <div class="lower single">
         <section class="panel reports" aria-labelledby="recent-title">
-          <header><h2 id="recent-title">Recent reports</h2><a class="aside link" href="#reports">See all</a></header>
+          <header><h2 id="recent-title">Saved system reports</h2><a class="aside link" href="#reports" id="live-all">See all</a></header>
           <ul id="recent"></ul>
         </section>
       </div>
@@ -116,8 +155,9 @@
     <section class="view" data-view="profile" aria-labelledby="profile-h" hidden>
       <div class="top">
         <div>
+          <p class="part-tag">Part 1 · App performance</p>
           <h1 id="profile-h">Profile an app's functions</h1>
-          <p>DiagnostIQ's C library sits inside the program and records every function call: how often it ran, how long it took, how much memory it allocated and which calls led to it. Then the report finds the slow functions and explains why.</p>
+          <p>DiagnostIQ's C library sits inside the program and records every function call: how often it ran, how long it took, how much memory it allocated and which calls led to it. Then the report finds the slow functions and explains why. For an app you can't rebuild, use <a class="link" href="#trace">Trace</a>.</p>
         </div>
       </div>
       <div class="trace-grid">
@@ -160,8 +200,9 @@
     <section class="view" data-view="trace" aria-labelledby="trace-h" hidden>
       <div class="top">
         <div>
+          <p class="part-tag">Part 1 · App performance</p>
           <h1 id="trace-h">Trace an app</h1>
-          <p>DiagnostIQ records every file, registry setting and network connection the app touches, how long each one took, and which programs it starts. Then it writes a report.</p>
+          <p>DiagnostIQ watches any running app from the outside and records every file, registry setting and network connection it touches, how long each one took, and which programs it starts. To see the app's own functions, use <a class="link" href="#profile">Profile</a>.</p>
         </div>
       </div>
       <div class="banner warn" id="admin-banner" hidden>
@@ -209,6 +250,7 @@
     <section class="view" data-view="security" aria-labelledby="security-h" hidden>
       <div class="top">
         <div>
+          <p class="part-tag">Part 3 · Dependency security</p>
           <h1 id="security-h">Check a project's dependencies</h1>
           <p>Four agents read the project's requirements, look up every known vulnerability and its CVSS score at NIST, and block the build when a score reaches the limit. Scan and fix also upgrades the packages, runs the tests and repairs the code.</p>
         </div>
@@ -259,10 +301,10 @@
         </div>
         <div class="seg" role="group" aria-label="Show" id="report-seg">
           <button data-kind="all" aria-pressed="true">All</button>
-          <button data-kind="trace" aria-pressed="false">App traces</button>
-          <button data-kind="monitor" aria-pressed="false">System monitor</button>
-          <button data-kind="profile" aria-pressed="false">Function profiles</button>
-          <button data-kind="security" aria-pressed="false">Security</button>
+          <button data-kind="profile" aria-pressed="false">1 · Functions</button>
+          <button data-kind="trace" aria-pressed="false">1 · App traces</button>
+          <button data-kind="monitor" aria-pressed="false">2 · System</button>
+          <button data-kind="security" aria-pressed="false">3 · Security</button>
         </div>
       </div>
       <section class="panel reports big"><ul id="all-reports"></ul></section>

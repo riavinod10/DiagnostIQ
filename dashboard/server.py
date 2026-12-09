@@ -667,8 +667,8 @@ def report_info(p):
         title = f"{name} {'fixed' if '_fix_' in stem and not found else 'fix attempt' if '_fix_' in stem else 'security scan'}"
     else:
         title = name
-    label = {"trace": "app trace", "monitor": "system monitor", "profile": "function-level profile",
-             "security": "dependency security"}.get(kind, "report")
+    label = {"trace": "Part 1 · app trace", "monitor": "Part 2 · system monitor", "profile": "Part 1 · function profile",
+             "security": "Part 3 · dependency security"}.get(kind, "report")
     return {"path": rel(p), "title": title, "kind": kind, "label": label, "when": when.isoformat(timespec="seconds"),
             "found": found, "tag": tag.group(2) if tag else "", "verdict": verdict[:180],
             "pdf": p.with_suffix(".pdf").exists()}

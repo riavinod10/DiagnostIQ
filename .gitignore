@@ -26,3 +26,5 @@ part3-devsecops/.cache/
 *.pdf
 build/
 dist/
+.wrangler/
+node_modules/
