@@ -4,12 +4,11 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 from pathlib import Path
 
-from agents import gate, impact, inventory, reqfile, vulns
+from agents import gate, impact, inventory, pyenv, reqfile, vulns
 
 SYSTEM = ("You fix Python application code after dependency upgrades. You change as little as possible, keep "
           "behaviour identical, never edit tests and never add comments. You reply with JSON only.")
@@ -17,6 +16,9 @@ SKIP = shutil.ignore_patterns(".venv", "venv", "__pycache__", ".pytest_cache", "
 
 
 def venv_python(venv):
+    for rel in ("Scripts/python.exe", "bin/python.exe", "bin/python"):
+        if (venv / rel).exists():
+            return venv / rel
     return venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
@@ -28,10 +30,12 @@ def sh(cmd, cwd=None, timeout=900):
 def install(app_dir, venv, req_text, log):
     if venv.exists():
         shutil.rmtree(venv, ignore_errors=True)
-    code, out = sh([sys.executable, "-m", "venv", str(venv)])
+    code, out = sh([*pyenv.tool_python(), "-m", "venv", str(venv)])
     if code:
         return False, out
     (app_dir / "requirements.txt").write_text(req_text, encoding="utf-8")
+    if not venv_python(venv).exists():
+        return False, f"The clean environment was created without a Python interpreter.\n{out}"
     py = str(venv_python(venv))
     code, out = sh([py, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", "requirements.txt", "pytest"], cwd=app_dir)
     return code == 0, out[-4000:]

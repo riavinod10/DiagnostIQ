@@ -35,6 +35,7 @@ P3 = ROOT / "part3-devsecops"
 P3_DEMO, P3_REPORTS = P3 / "demo-app", P3 / "reports"
 REPORT_DIRS = [P1_REPORTS, P2_REPORTS, P3_REPORTS]
 IS_WINDOWS = platform.system() == "Windows"
+FROZEN = getattr(sys, "frozen", False)
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if IS_WINDOWS else 0
 
 sys.path.insert(0, str(P2))
@@ -120,12 +121,21 @@ def find_pdf_engine():
     return e[0] if e else None
 
 
+def last_error(text, default=""):
+    lines = [l.strip() for l in (text or "").splitlines() if l.strip() and not l.strip().startswith("[PYI-")]
+    return lines[-1] if lines else default
+
+
+def py_cmd(script, *args):
+    return [sys.executable, "--run", str(script), *args] if FROZEN else [sys.executable, "-u", str(script), *args]
+
+
 def run_py(script, args, env, timeout=600):
-    cmd = [sys.executable, str(script), *args]
+    cmd = py_cmd(script, *args)
     p = subprocess.run(cmd, cwd=str(ROOT), env=env, capture_output=True, text=True, encoding="utf-8",
                        errors="replace", timeout=timeout, creationflags=NO_WINDOW)
     if p.returncode != 0:
-        raise RuntimeError((p.stderr or p.stdout).strip().splitlines()[-1] if (p.stderr or p.stdout).strip() else f"{script.name} failed")
+        raise RuntimeError(last_error(p.stderr or p.stdout, f"{Path(script).name} failed"))
     return p.stdout
 
 
@@ -448,8 +458,8 @@ class SecurityJob(Job):
         except ValueError:
             return "The CVSS limit must be a number."
         s = load_settings()
-        args = [sys.executable, "-u", str(P3 / "pipeline.py"), mode, "--project", str(project), "--threshold", str(threshold),
-                *(["--apply"] if mode == "fix" and req.get("apply") else []), *ai_flags(s)]
+        args = py_cmd(P3 / "pipeline.py", mode, "--project", str(project), "--threshold", str(threshold),
+                      *(["--apply"] if mode == "fix" and req.get("apply") else []), *ai_flags(s))
         self.reset(state="running", mode=mode, label=label, threshold=threshold, apply=bool(req.get("apply")),
                    steps=self.STEPS[mode], at=0, lookups=0, log=[], step="Starting", started=time.time())
         threading.Thread(target=self.work, args=(args, ai_env(s)), daemon=True).start()
@@ -492,8 +502,7 @@ class SecurityJob(Job):
             if self.stopped:
                 raise RuntimeError("Stopped before it finished.")
             if not results or not results.exists():
-                tail = [l for l in self.get()["log"] if l.strip()]
-                raise RuntimeError(tail[-1] if tail else "The security check stopped without saving results.")
+                raise RuntimeError(last_error("\n".join(self.get()["log"]), "The security check stopped without saving results."))
             r = json.loads(results.read_text(encoding="utf-8"))
             g, fix = r["before"]["gate"], r.get("fix")
             out = {"blocking": len(g["blocking"]), "total": len(r["before"]["vulns"]["findings"]), "worst": g["worst"],
@@ -679,13 +688,13 @@ def test_ai(s):
     code = ("import sys,json;sys.path.insert(0,r'%s');from common import llm;"
             "print(json.dumps(llm.ask('Reply with exactly: ready', 'You are a test.', timeout=40)))") % str(ROOT)
     try:
-        p = subprocess.run([sys.executable, "-c", code], cwd=str(ROOT), env=env, capture_output=True, text=True,
+        cmd = [sys.executable, "--exec", code] if FROZEN else [sys.executable, "-c", code]
+        p = subprocess.run(cmd, cwd=str(ROOT), env=env, capture_output=True, text=True,
                            encoding="utf-8", errors="replace", timeout=60, creationflags=NO_WINDOW)
         if p.returncode == 0:
             reply = json.loads(p.stdout.strip().splitlines()[-1])
             return {"ok": True, "message": f"Connected. The model replied: {str(reply)[:80]}"}
-        err = (p.stderr or p.stdout).strip().splitlines()
-        return {"ok": False, "message": err[-1][:300] if err else "The test failed."}
+        return {"ok": False, "message": last_error(p.stderr or p.stdout, "The test failed.")[:300]}
     except Exception as e:
         return {"ok": False, "message": str(e)[:300]}
 
@@ -810,20 +819,44 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_error(404)
 
 
+def open_browser(url):
+    if IS_WINDOWS and is_admin():
+        try:
+            subprocess.Popen(["explorer.exe", url], creationflags=NO_WINDOW)
+            return
+        except OSError:
+            pass
+    webbrowser.open(url)
+
+
 def main():
     global LIVE
     ap = argparse.ArgumentParser(description="DiagnostIQ dashboard")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args()
-    LIVE = Live()
-    srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     url = f"http://127.0.0.1:{args.port}/"
+    ThreadingHTTPServer.allow_reuse_address = not IS_WINDOWS
+    try:
+        with socket.create_connection(("127.0.0.1", args.port), timeout=0.5):
+            in_use = True
+    except OSError:
+        in_use = False
+    try:
+        if in_use:
+            raise OSError("port in use")
+        srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    except OSError:
+        print(f"DiagnostIQ is already running at {url}")
+        if not args.no_browser:
+            open_browser(url)
+        return
+    LIVE = Live()
     print(f"DiagnostIQ dashboard running at {url}")
     print("Administrator: " + ("yes, app tracing is available" if is_admin() else "no, app tracing needs an administrator terminal"))
-    print("Press Ctrl+C to stop.")
+    print("Close this window to stop DiagnostIQ." if FROZEN else "Press Ctrl+C to stop.")
     if not args.no_browser:
-        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+        threading.Timer(0.8, lambda: open_browser(url)).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

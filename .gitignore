@@ -24,3 +24,5 @@ part3-devsecops/out/
 part3-devsecops/reports/
 part3-devsecops/.cache/
 *.pdf
+build/
+dist/

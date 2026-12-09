@@ -8,7 +8,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 
-from agents import advisor, gate, inventory, remediator, vulns
+import requests
+
+from agents import advisor, gate, inventory, pyenv, remediator, vulns
 from common.llm import LLMError, ask as llm_ask
 
 OUT = HERE / "out"
@@ -124,7 +126,12 @@ def main():
     stamp = time.strftime("%Y%m%d_%H%M%S")
     ask = make_ask(not args.no_ai, log)
 
-    inv, vul, g = scan(args.project, args.threshold, args.offline, log)
+    try:
+        inv, vul, g = scan(args.project, args.threshold, args.offline, log)
+    except requests.RequestException as e:
+        log(f"Could not reach the vulnerability databases (OSV and NIST NVD), so nothing was checked. "
+            f"Check the internet connection and try again. ({type(e).__name__})")
+        sys.exit(2)
     print_findings(vul, g)
     before = {"inventory": inv, "vulns": vul, "gate": g}
     result = {"command": args.command, "project": str(Path(args.project).resolve()), "stamp": stamp,
@@ -134,6 +141,11 @@ def main():
         if g["passed"]:
             log("Nothing to fix: the gate already passes.")
         else:
+            try:
+                pyenv.tool_python()
+            except pyenv.MissingPython as e:
+                log(str(e))
+                sys.exit(2)
             log("Agent 3 · advisor: choosing safe versions")
             plan = advisor.run(inv, vul, offline=args.offline, log=log)
             for p in plan["plans"]:

@@ -1,12 +1,11 @@
 import json
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
 from packaging.version import InvalidVersion, Version
 
-from agents import reqfile, sources
+from agents import pyenv, reqfile, sources
 
 
 def _v(s):
@@ -25,7 +24,7 @@ def resolve(requirements_text):
     with tempfile.TemporaryDirectory() as d:
         req = Path(d) / "requirements.txt"
         req.write_text(requirements_text, encoding="utf-8")
-        p = subprocess.run([sys.executable, "-m", "pip", "install", "--dry-run", "--ignore-installed", "--quiet",
+        p = subprocess.run([*pyenv.tool_python(), "-m", "pip", "install", "--dry-run", "--ignore-installed", "--quiet",
                             "--disable-pip-version-check", "-r", str(req)], capture_output=True, text=True, timeout=300)
         msg = (p.stderr or p.stdout).strip()
         return p.returncode == 0, msg[-3000:]
