@@ -1,6 +1,6 @@
 import os
 
-BASE = os.getenv("DIQ_RELAY_BASE", "")
+BASE = os.getenv("DIQ_RELAY_BASE", "https://diagnostiq-ai.diagnostiq.workers.dev")
 TOKEN = "diq-app-1"
 MODEL = "openai/gpt-oss-120b"
 
