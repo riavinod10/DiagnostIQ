@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DiagnostIQ</title>
+<meta name="description" content="DiagnostIQ finds out why an app is slow, whether a PC is healthy, and whether a project's dependencies are safe to ship, then explains it in a report.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Cg fill='%23dcdcdc'%3E%3Ccircle cx='5' cy='5' r='3'/%3E%3Ccircle cx='13' cy='5' r='3'/%3E%3Ccircle cx='21' cy='5' r='3'/%3E%3Ccircle cx='5' cy='13' r='3'/%3E%3Ccircle cx='29' cy='13' r='3'/%3E%3Ccircle cx='5' cy='21' r='3'/%3E%3Ccircle cx='29' cy='21' r='3'/%3E%3Ccircle cx='5' cy='29' r='3'/%3E%3Ccircle cx='13' cy='29' r='3'/%3E%3Ccircle cx='21' cy='29' r='3'/%3E%3C/g%3E%3Ccircle cx='17' cy='17' r='3' fill='%231fd8a4'/%3E%3C/svg%3E">
+<style>
+@font-face { font-family: "Doto"; src: url("fonts/doto-latin-900-normal.woff2") format("woff2"); font-weight: 900; font-display: swap; }
+@font-face { font-family: "Geist"; src: url("fonts/geist-sans-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Geist"; src: url("fonts/geist-sans-latin-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+:root {
+  --carbon: #1c1c1c; --panel: #222; --line: #303030; --ink: #f2f2f2; --ink-2: #c4c4c4; --ink-3: #9a9a9a;
+  --p1: #b36bff; --p2: #ff5ccd; --p3: #1fd8a4; --flag: #f5c451;
+  --sans: "Geist", "Segoe UI", system-ui, sans-serif; --dots: "Doto", "Geist", monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background-color: var(--carbon);
+  background-image: radial-gradient(circle at 1px 1px, #292929 1px, transparent 1.4px);
+  background-size: 16px 16px;
+  color: var(--ink); font: 17px/1.6 var(--sans); -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 28px; }
+header.wrap { padding-top: 72px; padding-bottom: 40px; }
+.brand { display: flex; align-items: center; gap: 22px; }
+.brand svg { width: 64px; height: 64px; flex: none; }
+.brand h1 { font: 900 clamp(34px, 10vw, 104px)/1 var(--dots); margin: 0; letter-spacing: 0.01em; }
+.lede { font-size: clamp(19px, 2.2vw, 23px); line-height: 1.5; color: var(--ink-2); max-width: 46ch; margin: 28px 0 32px; }
+.lede b { color: var(--ink); font-weight: 600; }
+.cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.btn { display: inline-block; padding: 13px 22px; border-radius: 8px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); background: var(--panel); }
+.btn.primary { background: var(--ink); color: var(--carbon); border-color: var(--ink); }
+.btn:hover { border-color: #5a5a5a; }
+.btn.primary:hover { background: #fff; }
+.note { color: var(--ink-3); font-size: 15px; }
+.shot { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); box-shadow: 0 30px 80px rgba(0,0,0,.45); }
+.hero-shot { margin: 8px 0 96px; }
+.part { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px; align-items: start; padding-top: 64px; padding-bottom: 64px; border-top: 1px solid var(--line); }
+.part .tag { display: flex; align-items: center; gap: 10px; color: var(--ink-3); font-size: 15px; margin: 0 0 14px; }
+.part .tag i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
+.part h2 { font-size: clamp(28px, 3.4vw, 38px); line-height: 1.15; margin: 0 0 18px; font-weight: 600; }
+.part p { color: var(--ink-2); margin: 0 0 16px; max-width: 52ch; }
+.result { border-left: 3px solid var(--c); padding: 4px 0 4px 16px; margin: 24px 0; color: var(--ink); }
+.result strong { display: block; font: 900 34px/1.1 var(--dots); color: var(--c); margin-bottom: 6px; }
+.links { display: flex; flex-wrap: wrap; gap: 10px 22px; font-weight: 600; }
+.links a { text-decoration: none; border-bottom: 1px solid var(--c); padding-bottom: 2px; }
+.links a:hover { color: var(--c); }
+.p1 { --c: var(--p1); } .p2 { --c: var(--p2); } .p3 { --c: var(--p3); }
+.how { border-top: 1px solid var(--line); padding-top: 64px; padding-bottom: 64px; }
+.how h2 { font-size: 30px; margin: 0 0 28px; font-weight: 600; }
+.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.step { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 22px; }
+.step h3 { margin: 0 0 8px; font-size: 19px; }
+.step p { margin: 0; color: var(--ink-2); font-size: 16px; }
+.run { border-top: 1px solid var(--line); padding-top: 64px; padding-bottom: 96px; }
+.run h2 { font-size: 30px; margin: 0 0 20px; font-weight: 600; }
+.run ol { margin: 0 0 20px; padding-left: 22px; color: var(--ink-2); max-width: 70ch; }
+.run li { margin-bottom: 8px; }
+.run li b { color: var(--ink); }
+footer.wrap { border-top: 1px solid var(--line); padding-top: 28px; padding-bottom: 48px; color: var(--ink-3); font-size: 15px; }
+@media (max-width: 860px) {
+  header.wrap { padding-top: 48px; }
+  .brand svg { width: 44px; height: 44px; }
+  .part { grid-template-columns: 1fr; gap: 28px; padding-top: 48px; padding-bottom: 48px; }
+  .brand { gap: 14px; }
+  .wrap { padding-left: 20px; padding-right: 20px; }
+  .steps { grid-template-columns: 1fr; }
+  .hero-shot { margin-bottom: 64px; }
+}
+</style>
+</head>
+<body>
+<header class="wrap">
+  <div class="brand">
+    <svg viewBox="0 0 34 34" aria-hidden="true">
+      <g fill="#dcdcdc">
+        <circle cx="5" cy="5" r="3"/><circle cx="13" cy="5" r="3"/><circle cx="21" cy="5" r="3"/>
+        <circle cx="5" cy="13" r="3"/><circle cx="29" cy="13" r="3"/>
+        <circle cx="5" cy="21" r="3"/><circle cx="29" cy="21" r="3"/>
+        <circle cx="5" cy="29" r="3"/><circle cx="13" cy="29" r="3"/><circle cx="21" cy="29" r="3"/>
+      </g>
+      <circle cx="17" cy="17" r="3" fill="#1fd8a4"/>
+    </svg>
+    <h1>DiagnostIQ</h1>
+  </div>
+  <p class="lede">Finds out <b>why an app is slow</b>, <b>whether this PC is healthy</b>, and <b>whether a project's dependencies are safe to ship</b>, then explains what it found in a report.</p>
+  <div class="cta">
+    <a class="btn primary" href="https://github.com/riavinod10/DiagnostIQ/releases/latest">Download for Windows</a>
+    <a class="btn" href="https://github.com/riavinod10/DiagnostIQ">Source and documentation</a>
+    <span class="note">Windows 10 or 11, 64-bit. Runs on your PC.</span>
+  </div>
+</header>
+
+<main>
+  <div class="wrap"><img class="shot hero-shot" src="images/app-home.png" width="1600" height="1000" alt="The DiagnostIQ start page, with one card for each of the three parts"></div>
+
+  <section class="wrap part p1" aria-labelledby="p1">
+    <div>
+      <p class="tag"><i></i>Part 1 · App performance</p>
+      <h2 id="p1">Why is this app slow?</h2>
+      <p>A C library compiled into the program records every function call: how often it ran, how long it took, how much of that was computing and how much waiting, the memory it allocated and the calls that led to it.</p>
+      <p>For apps that can't be rebuilt, Windows event tracing records their files, registry settings and network connections instead. Either way, the AI explains the root cause and what to change.</p>
+      <div class="result"><strong>5 of 5</strong>problems built into the demo program found: a blocking wait, a CPU hotspot, a memory leak, a chatty function and deep recursion.</div>
+      <div class="links">
+        <a href="samples/part1-function-profile.html">Sample function profile</a>
+        <a href="samples/part1-app-trace.html">Sample app trace</a>
+      </div>
+    </div>
+    <img class="shot" src="images/report-part1.png" width="1600" height="1000" alt="Function profile report for the demo program, with its main issue and findings">
+  </section>
+
+  <section class="wrap part p2" aria-labelledby="p2">
+    <div>
+      <p class="tag"><i></i>Part 2 · System health</p>
+      <h2 id="p2">Is this PC healthy right now?</h2>
+      <p>CPU, memory, disk, network, latency and TCP retransmissions, captured every second from start to stop. A robust z-score, an isolation forest and rules mark what is unusual for this PC, and related moments are grouped into incidents.</p>
+      <p>The report explains each incident: the most likely cause and what to check.</p>
+      <div class="result"><strong>13 of 13</strong>deliberate CPU, memory, disk and network events detected across four runs on two machines. CPU load was flagged within a second.</div>
+      <div class="links">
+        <a href="samples/part2-system-monitor.html">Sample system report</a>
+      </div>
+    </div>
+    <img class="shot" src="images/report-part2.png" width="1600" height="1000" alt="System monitor report showing four test events and the incidents detected">
+  </section>
+
+  <section class="wrap part p3" aria-labelledby="p3">
+    <div>
+      <p class="tag"><i></i>Part 3 · Dependency security</p>
+      <h2 id="p3">Is this project safe to ship?</h2>
+      <p>Agents in the build pipeline list every third-party library, look up each known vulnerability and its CVSS score at NIST, and block the build at 7.0 or above.</p>
+      <p>Asked to fix it, they choose safe versions, test them in a clean environment, repair the code if the upgrade broke it, scan again and open a pull request that proves which upgrade needed which change.</p>
+      <div class="result"><strong>9.8 → 0</strong>highest CVSS in the demo project after the fix: 33 vulnerabilities removed, 6 of 6 tests passing.</div>
+      <div class="links">
+        <a href="samples/part3-dependency-security.html">Sample security report</a>
+      </div>
+    </div>
+    <img class="shot" src="images/report-part3.png" width="1600" height="1000" alt="Dependency security report: blocked by 14 vulnerabilities, fixed, gate now passes">
+  </section>
+
+  <section class="wrap how" aria-labelledby="how">
+    <h2 id="how">How every part works</h2>
+    <div class="steps">
+      <div class="step"><h3>Collect</h3><p>Function calls, system events, live metrics or a dependency list, recorded without guessing.</p></div>
+      <div class="step"><h3>Analyse</h3><p>Plain code turns the data into findings with numbers. This decides what is wrong.</p></div>
+      <div class="step"><h3>Explain</h3><p>The AI writes why it happened and what to change. Turn it off and the report is still complete.</p></div>
+    </div>
+  </section>
+
+  <section class="wrap run" aria-labelledby="run">
+    <h2 id="run">Try it</h2>
+    <ol>
+      <li>Download <b>DiagnostIQ-windows.zip</b> from the latest release and unzip it.</li>
+      <li>Run <b>DiagnostIQ.exe</b> and allow administrator access, which app tracing needs.</li>
+      <li>The dashboard opens in your browser. Start with the demo program in <b>Profile</b>, the live <b>System</b> page, or the demo project in <b>Security</b>.</li>
+    </ol>
+    <p class="note">Windows may show "Windows protected your PC" because the app isn't code-signed: choose More info, then Run anyway.</p>
+  </section>
+</main>
+
+<footer class="wrap">DiagnostIQ · <a href="https://github.com/riavinod10/DiagnostIQ">github.com/riavinod10/DiagnostIQ</a></footer>
+</body>
+</html>
