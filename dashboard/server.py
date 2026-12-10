@@ -808,11 +808,11 @@ def test_ai(s):
     if s["ai_mode"] == "off":
         return {"ok": False, "message": "AI is turned off."}
     code = ("import sys,json;sys.path.insert(0,r'%s');from common import llm;"
-            "print(json.dumps(llm.ask('Reply with exactly: ready', 'You are a test.', timeout=40)))") % str(ROOT)
+            "print(json.dumps(llm.ask('Reply with exactly: ready', 'You are a test.', timeout=60)))") % str(ROOT)
     try:
         cmd = [sys.executable, "--exec", code] if FROZEN else [sys.executable, "-c", code]
         p = subprocess.run(cmd, cwd=str(ROOT), env=env, capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=60, creationflags=NO_WINDOW)
+                           encoding="utf-8", errors="replace", timeout=135, creationflags=NO_WINDOW)
         if p.returncode == 0:
             reply = json.loads(p.stdout.strip().splitlines()[-1])
             return {"ok": True, "message": f"Connected. The model replied: {str(reply)[:80]}"}

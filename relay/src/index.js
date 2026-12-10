@@ -39,11 +39,25 @@ export default {
       return json({ error: "The request has no question in it." }, 400);
     }
     const temperature = Math.min(Math.max(Number(body.temperature ?? 0.2) || 0, 0), 1);
-    const upstream = await fetch(env.UPSTREAM, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.GROQ_API_KEY}` },
-      body: JSON.stringify({ model: env.MODEL, messages, temperature, max_completion_tokens: Number(env.MAX_TOKENS) }),
-    });
+    const payload = JSON.stringify({ model: env.MODEL, messages, temperature, max_completion_tokens: Number(env.MAX_TOKENS) });
+    let upstream = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        upstream = await fetch(env.UPSTREAM, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.GROQ_API_KEY}` },
+          body: payload,
+          signal: AbortSignal.timeout(25000),
+        });
+      } catch {
+        upstream = null;
+        continue;
+      }
+      if (upstream.status < 500) break;
+    }
+    if (!upstream) {
+      return json({ error: "The AI service did not answer in time. Try again in a moment." }, 504);
+    }
     if (!upstream.ok) {
       const status = upstream.status === 429 ? 429 : 502;
       const error = status === 429

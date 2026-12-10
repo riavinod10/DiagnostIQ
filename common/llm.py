@@ -44,6 +44,8 @@ def _post(url, payload, headers, timeout):
         raise LLMError(f"HTTP {e.code} from {url}: {e.read().decode('utf-8', 'replace')[:300]}") from e
     except urllib.error.URLError as e:
         raise LLMError(f"Cannot reach {url}: {e.reason}") from e
+    except (TimeoutError, OSError) as e:
+        raise LLMError(f"No answer from {url} within {timeout} s") from e
 
 
 def _messages(system, prompt):
@@ -69,7 +71,17 @@ def _ask_api(system, prompt, timeout):
     if not (base and key and model):
         raise LLMError("LLM_PROVIDER=api needs LLM_API_BASE, LLM_API_KEY and LLM_MODEL")
     body = {"model": model, "messages": _messages(system, prompt), "temperature": 0.2}
-    out = _post(f"{base}/chat/completions", body, {"Authorization": f"Bearer {key}"}, timeout)
+    last = None
+    for _ in range(2):
+        try:
+            out = _post(f"{base}/chat/completions", body, {"Authorization": f"Bearer {key}"}, min(timeout, 60))
+            break
+        except LLMError as e:
+            last = e
+            if str(e).startswith("HTTP 4"):
+                raise
+    else:
+        raise last
     return out["choices"][0]["message"]["content"]
 
 
