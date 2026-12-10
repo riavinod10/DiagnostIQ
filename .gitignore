@@ -28,3 +28,4 @@ build/
 dist/
 .wrangler/
 node_modules/
+samples/llm_cache/*.json
