@@ -36,7 +36,9 @@ CHARTS = [
 SYSTEM_PROMPT = (
     "You are a systems performance analyst writing a short incident report for a laptop monitoring session. "
     "Use only the facts and numbers provided. Never invent values, processes or causes that the data does not support; "
-    "when a cause is uncertain, say it is likely or possible. Write in plain, clear English for a technical reader."
+    "when a cause is uncertain, say it is likely or possible. Only mention metrics that appear in the facts: "
+    "temperature, fans, battery and GPU are not measured, so never comment on them. "
+    "Write in plain, clear English for a technical reader."
 )
 
 
