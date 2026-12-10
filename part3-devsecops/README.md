@@ -97,6 +97,8 @@ An NVD API key is optional but makes lookups about ten times faster (NVD allows 
 
 Both upload the report as a build artifact.
 
+The red ✗ next to commits on `main` is this gate working as intended: the demo project on `main` is pinned to vulnerable versions on purpose, so every scan there fails. The agents' fix is in [pull request #1](https://github.com/riavinod10/DiagnostIQ/pull/1), where the gate passes.
+
 Repository settings it needs:
 
 - **Secrets:** `LLM_API_KEY` (a Groq API key, for the AI repair and report text) and optionally `NVD_API_KEY`

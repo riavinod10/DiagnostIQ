@@ -89,7 +89,7 @@ The run recorded 503,058 events in 0.56 s. The library measured its own cost at 
 
 All 13 test events were detected. The memory test grows memory gradually, so it is caught last. [Part 2's README](part2-sysmon/README.md#measured-results) has every run and the incidents outside the test windows.
 
-**Part 3: the demo project went from blocked to passing.** It had 33 known vulnerabilities in 5 of 6 packages: 14 at CVSS 7.0 or above (the highest 9.8) and 5 without a score. The agents upgraded 6 packages. The tests failed on the new versions, the AI repaired 2 files of the app's code, and all 6 tests passed. A re-scan found no vulnerability at or above 7.0. The impact check then undid each change on its own, proving which upgrade needed which change (PyYAML 6 and Jinja2 3) and that the others needed none. In GitHub Actions the gate failed on `main`, the fix run opened a pull request, and the gate passed on it.
+**Part 3: the demo project went from blocked to passing.** It had 33 known vulnerabilities in 5 of 6 packages: 14 at CVSS 7.0 or above (the highest 9.8) and 5 without a score. The agents upgraded 6 packages. The tests failed on the new versions, the AI repaired 2 files of the app's code, and all 6 tests passed. A re-scan found no vulnerability at or above 7.0. The impact check then undid each change on its own, proving which upgrade needed which change (PyYAML 6 and Jinja2 3) and that the others needed none. In GitHub Actions the gate failed on `main`, the fix run opened [a pull request](https://github.com/riavinod10/DiagnostIQ/pull/1), and the gate passed on it. The demo project on `main` stays vulnerable on purpose, so the red ✗ next to commits there is the gate doing its job.
 
 ## Sample reports
 
