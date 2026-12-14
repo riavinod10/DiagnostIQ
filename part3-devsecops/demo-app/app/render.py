@@ -1,4 +1,5 @@
-from jinja2 import Environment, Markup
+from jinja2 import Environment
+from markupsafe import Markup
 
 PAGE = """<h1>{{ title }}</h1>
 <p>{{ count }} records fetched.</p>

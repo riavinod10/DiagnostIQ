@@ -2,7 +2,7 @@ import yaml
 
 
 def load_config(text):
-    data = yaml.load(text)
+    data = yaml.safe_load(text)
     if not isinstance(data, dict):
         raise ValueError("config must be a mapping")
     data.setdefault("title", "Report")
