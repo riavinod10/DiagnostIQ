@@ -86,7 +86,7 @@ The run recorded 503,058 events in 0.56 s. The library measured its own cost at 
 
 | Machine | CPU | Memory | Disk | Network |
 |---|---|---|---|---|
-| Windows 10 laptop, 1 run | caught after 0.8 s | 14.7 s | 0.3 s | 3.2 s |
+| Windows 11 laptop, 1 run | caught after 0.8 s | 14.7 s | 0.3 s | 3.2 s |
 | Linux VM, 3 runs | 0.4 to 0.5 s | up to 6.4 s | 0.1 to 0.2 s | not run |
 
 All 13 test events were detected. The memory test grows memory gradually, so it is caught last. [Part 2's README](part2-sysmon/README.md#measured-results) has every run and the incidents outside the test windows.

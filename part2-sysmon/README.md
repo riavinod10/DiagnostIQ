@@ -83,7 +83,7 @@ Two machines, four runs, with the defaults above. A test event counts as detecte
 
 | Machine | Run | CPU | Memory | Disk | Network | Incidents outside the test windows |
 |---|---|---|---|---|---|---|
-| Windows 10 laptop, 12 cores, 10 GB | 7 Dec | 0.8 s | 14.7 s | 0.3 s | 3.2 s | 2 |
+| Windows 11 laptop, 12 cores, 10 GB | 7 Dec | 0.8 s | 14.7 s | 0.3 s | 3.2 s | 2 |
 | Linux VM, 2 cores, 8 GB | 10 Dec, 1 | 0.5 s | at the start | 0.1 s | not run | 0 |
 | | 10 Dec, 2 | 0.4 s | 6.4 s | 0.2 s | not run | 2 |
 | | 10 Dec, 3 | 0.4 s | 6.4 s | 0.1 s | not run | 4 |
