@@ -1,6 +1,0 @@
-{
-  "provider": "ollama",
-  "system": "",
-  "prompt": "Reply with exactly: DiagnostIQ LLM OK",
-  "response": "DiagnostIQ LLM OK"
-}
