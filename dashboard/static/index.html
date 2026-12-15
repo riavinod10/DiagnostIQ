@@ -90,8 +90,8 @@
           <div class="part-n" data-n="3" aria-hidden="true">3</div>
           <p class="part-tag">Part 3 · Dependency security</p>
           <h2>Is this project safe to ship?</h2>
-          <p class="part-scope">Checks a <b>Python project's dependencies</b>, not running software.</p>
-          <p class="part-body">Four agents find every known vulnerability and its CVSS score at NIST, block the build at your limit, and can upgrade the packages, re-test and repair the code.</p>
+          <p class="part-scope">Checks the dependencies of <b>Python, Java and C/C++ projects</b>, not running software.</p>
+          <p class="part-body">Four agents find every known vulnerability and its CVSS score at NIST, block the build at your limit, and move each package to a safe version. Python projects are also re-tested and repaired.</p>
           <a class="btn go" href="#security">Check dependencies</a>
         </article>
       </div>
@@ -265,7 +265,7 @@
         <div>
           <p class="part-tag">Part 3 · Dependency security</p>
           <h1 id="security-h">Check a project's dependencies</h1>
-          <p>Four agents read the project's requirements, look up every known vulnerability and its CVSS score at NIST, and block the build when a score reaches the limit. Scan and fix also upgrades the packages, runs the tests and repairs the code.</p>
+          <p>Four agents read a Python, Java or C/C++ project's dependencies, look up every known vulnerability and its CVSS score at NIST, and block the build when a score reaches the limit. Scan and fix moves each vulnerable package to a safe version.</p>
         </div>
       </div>
       <div class="trace-grid">
@@ -277,10 +277,18 @@
               <button data-src="demo" aria-pressed="true">The demo app</button>
               <button data-src="folder" aria-pressed="false">A folder on this PC</button>
             </div>
-            <p class="hint" id="sec-demo-note">A small Python app pinned to old package versions, included with DiagnostIQ so there is something to find.</p>
+            <div id="sec-demo">
+              <div class="seg" role="group" aria-label="Demo project" id="sec-demo-lang">
+                <button data-demo="demo" aria-pressed="true">Python</button>
+                <button data-demo="demo-java" aria-pressed="false">Java</button>
+                <button data-demo="demo-cpp" aria-pressed="false">C/C++</button>
+              </div>
+              <p class="hint" id="sec-demo-note">A small Python app pinned to old package versions, with tests, so Scan and fix can upgrade, re-test and repair it.</p>
+            </div>
             <div id="sec-folder" hidden>
-              <label class="field-label" for="sec-path">Project folder (with a requirements.txt)</label>
+              <label class="field-label" for="sec-path">Project folder: Python, Java or C/C++</label>
               <input class="search" id="sec-path" placeholder="D:\Projects\my-app" spellcheck="false">
+              <p class="hint">Reads requirements.txt, pom.xml, build.gradle, conanfile.txt, conanfile.py or vcpkg.json.</p>
             </div>
             <label class="check"><input type="checkbox" id="sec-apply"> Write the fix into the project folder</label>
             <p class="hint">Off: the report shows the proposed changes and nothing in the project is touched.</p>

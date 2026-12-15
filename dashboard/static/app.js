@@ -19,7 +19,7 @@ const state = {
   series: { cpu: [], mem: [], disk: [], net: [] }, flags: { cpu: [], mem: [], disk: [], net: [] }, times: [], noticed: [],
   procs: [], sel: null, src: "running", showBg: false,
   reports: [], kind: "all", trace: { state: "idle" }, traceHidden: false, settings: null,
-  sec: { state: "idle" }, secHidden: false, secSrc: "demo",
+  sec: { state: "idle" }, secHidden: false, secSrc: "demo", secDemo: "demo",
   prof: { state: "idle" }, profHidden: false, profSrc: "demo",
 };
 
@@ -574,11 +574,16 @@ const PROFILE_RECS = [
   ["memory", "Memory", "Bytes each function allocated and freed, so leaks stand out."],
   ["stacks", "Call stacks", "Which calls led to which, drawn as a call tree in the report."],
 ];
+const DEMO_NOTES = {
+  "demo": "A small Python app pinned to old package versions, with tests, so Scan and fix can upgrade, re-test and repair it.",
+  "demo-java": "A small Maven project pinned to old versions of Log4j, Jackson, Commons Text and Guava.",
+  "demo-cpp": "A small C++ project whose conanfile.txt pins old versions of OpenSSL, zlib, libcurl and SQLite.",
+};
 const AGENTS = [
-  ["Inventory", "Reads the exact version of every package in requirements.txt.", "scan"],
-  ["Vulnerabilities", "Checks each version against OSV and takes the CVSS score from NIST NVD.", "scan"],
-  ["Advisor", "Picks safe versions that install together.", "fix"],
-  ["Fix and re-test", "Upgrades in a clean environment, runs the tests, repairs the code if they break, then scans again.", "fix"],
+  ["Inventory", "Reads the exact version of every package: requirements.txt, pom.xml, build.gradle, conanfile or vcpkg.json.", "scan"],
+  ["Vulnerabilities", "Checks each version against OSV (Python, Java) or NIST's product records (C/C++), with the CVSS score from NIST NVD.", "scan"],
+  ["Advisor", "Picks the safe versions to move to.", "fix"],
+  ["Fix and re-test", "Python: upgrades in a clean environment, runs the tests, repairs the code if they break. Java and C/C++: writes the safe versions and scans again, for your build to test.", "fix"],
 ];
 
 function cvssGate(limit) {
@@ -712,14 +717,14 @@ function renderProfile() {
 function secBusy() { return BUSY.includes(state.sec.state); }
 
 function updateSecButtons() {
-  const ok = state.secSrc === "demo" || $("sec-path").value.trim().length > 2;
+  const ok = state.secSrc !== "folder" || $("sec-path").value.trim().length > 2;
   $("sec-scan").disabled = $("sec-fix").disabled = !ok || secBusy();
 }
 
 async function startSecurity(mode) {
   if (!state.connected) return needServer();
   const body = { mode, threshold: Number($("sec-limit").value), apply: $("sec-apply").checked,
-    project: state.secSrc === "demo" ? "demo" : $("sec-path").value.trim().replace(/^"|"$/g, "") };
+    project: state.secSrc === "folder" ? $("sec-path").value.trim().replace(/^"|"$/g, "") : state.secDemo };
   try {
     state.sec = await api("/api/security", { method: "POST", body: JSON.stringify(body) });
     state.secHidden = false;
@@ -768,7 +773,7 @@ function renderSecurity() {
     const secs = Math.round(Date.now() / 1000 - (t.started || Date.now() / 1000));
     const log = (t.log || []).slice(-40);
     body.innerHTML = `<p class="run-title">${t.mode === "fix" ? "Scanning and fixing" : "Scanning"} ${esc(t.label)}</p>
-      <p class="run-sub">${esc(st === "pdf" ? "Making the PDF" : t.step)}${t.lookups ? ` · ${t.lookups} CVE${t.lookups === 1 ? "" : "s"} looked up at NIST` : ""} · ${secs} s</p>
+      <p class="run-sub">${esc(st === "pdf" ? "Making the PDF" : t.step)}${t.lookups ? ` · ${t.lookups} NIST lookup${t.lookups === 1 ? "" : "s"}` : ""} · ${secs} s</p>
       <ol class="steps">${steps.map((n, i) => `<li class="${i < at ? "done" : i === at ? "now" : ""}"><span class="pip" aria-hidden="true"></span>${esc(n)}</li>`).join("")}</ol>
       <pre class="log" id="sec-log">${log.map(logLine).join("\n") || "Starting…"}</pre>
       <div class="actions"><button class="btn danger" id="sec-stop">Stop</button></div>`;
@@ -779,7 +784,11 @@ function renderSecurity() {
   if (st === "done") {
     const r = t.result || {};
     let pip = "", head, sub;
-    if (t.mode === "fix" && r.fixed) {
+    if (t.mode === "fix" && r.fix_ok && r.verified === false) {
+      pip = r.fixed ? "fixed" : "found";
+      head = r.fixed ? "Fix proposed: the re-scan passes the gate" : `Fix proposed: ${r.still_open} still at or above CVSS ${cvss(t.threshold)}`;
+      sub = `${r.upgrades} package${r.upgrades === 1 ? "" : "s"} moved to the smallest safe version in ${r.manifest}. Not built or tested here, because that needs ${r.build_tools}: run your build and tests before merging. ${r.applied ? `The new ${r.manifest} was written into the project.` : "Nothing in the project was changed; the report shows the proposed changes."}`;
+    } else if (t.mode === "fix" && r.fixed) {
       pip = "fixed";
       head = `Fixed: the gate now passes`;
       sub = `${r.upgrades} package${r.upgrades === 1 ? "" : "s"} upgraded${r.files && r.files.length ? `, ${r.files.join(", ")} repaired` : ""}, tests pass. ${r.applied ? "The changes were written into the project." : "Nothing in the project was changed; the report shows the proposed changes."}`;
@@ -1027,8 +1036,15 @@ function wire() {
     state.secSrc = s;
     document.querySelectorAll("#sec-src button").forEach(b => b.setAttribute("aria-pressed", b.dataset.src === s));
     $("sec-folder").hidden = s !== "folder";
-    $("sec-demo-note").hidden = s !== "demo";
+    $("sec-demo").hidden = s !== "demo";
     updateSecButtons();
+  });
+  $("sec-demo-lang").addEventListener("click", e => {
+    const d = e.target.dataset.demo;
+    if (!d) return;
+    state.secDemo = d;
+    document.querySelectorAll("#sec-demo-lang button").forEach(b => b.setAttribute("aria-pressed", b.dataset.demo === d));
+    $("sec-demo-note").textContent = DEMO_NOTES[d];
   });
   $("sec-path").addEventListener("input", updateSecButtons);
   $("sec-scan").addEventListener("click", () => startSecurity("scan"));

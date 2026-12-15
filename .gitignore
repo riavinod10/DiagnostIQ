@@ -29,3 +29,4 @@ dist/
 .wrangler/
 node_modules/
 samples/llm_cache/*.json
+*.mp4

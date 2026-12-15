@@ -1,14 +1,5 @@
-from packaging.version import InvalidVersion, Version
-
-from agents import sources
+from agents import cpe, sources, versions
 from agents.cvss31 import base_score, severity
-
-
-def _v(s):
-    try:
-        return Version(s)
-    except (InvalidVersion, TypeError):
-        return None
 
 
 ORGS = {"security-advisories@github.com": "GitHub", "secalert@redhat.com": "Red Hat", "cve@mitre.org": "MITRE",
@@ -51,27 +42,57 @@ def osv_vector(osv):
     return None
 
 
-def fixed_versions(osv, key, current):
-    cur = _v(current)
+def _same(ecosystem, a, b):
+    if ecosystem == "PyPI":
+        return sources.canonical(a) == sources.canonical(b)
+    return a.lower() == b.lower()
+
+
+def fixed_versions(osv, key, current, ecosystem="PyPI"):
     fixes = []
     for aff in (osv or {}).get("affected", []):
         pkg = aff.get("package", {})
-        if pkg.get("ecosystem") != "PyPI" or sources.canonical(pkg.get("name", "")) != key:
+        if pkg.get("ecosystem") != ecosystem or not _same(ecosystem, pkg.get("name", ""), key):
             continue
         for rng in aff.get("ranges", []):
             if rng.get("type") != "ECOSYSTEM":
                 continue
             for ev in rng.get("events", []):
-                f = _v(ev.get("fixed"))
-                if f and (cur is None or f > cur):
+                f = ev.get("fixed")
+                if versions.valid(f, ecosystem) and (not current or versions.compare(f, current, ecosystem) > 0):
                     fixes.append(f)
-    return str(min(fixes)) if fixes else None
+    return versions.lowest(fixes, ecosystem)
 
 
-def run(inventory, offline=False, progress=None):
-    pkgs = inventory["packages"]
-    ids = sources.osv_batch([(p["name"], p["version"]) for p in pkgs], offline=offline)
-    findings, errors = [], []
+def _score(cve_id, osv_vec, offline, errors, progress):
+    metric = None
+    if cve_id:
+        if progress and sources.cached("nvd", cve_id, max_age_h=24 * 7) is None and sources.seed_score(cve_id) is None and not offline:
+            progress(f"NIST NVD lookup {cve_id}")
+        try:
+            metric = nvd_metric(sources.nvd_cve(cve_id, offline=offline))
+        except Exception as e:
+            errors.append(f"NVD {cve_id}: {e}")
+    if (not metric or metric.get("score") is None) and osv_vec:
+        sc = base_score(osv_vec)
+        metric = {"score": sc, "severity": severity(sc), "vector": osv_vec, "version": osv_vec[5:8],
+                  "source": "calculated from the advisory's CVSS vector", "nvd_scored": False}
+    return metric
+
+
+def _finding(p, gid, cve, advisories, summary, fixed, metric, after=None):
+    metric = metric or {"score": None, "severity": "UNKNOWN", "vector": None, "version": None,
+                        "source": "no score published", "nvd_scored": False}
+    return {"package": p["name"], "key": p["key"], "version": p["version"], "id": gid, "cve": cve,
+            "advisories": sorted(advisories), "summary": summary, "fixed_in": fixed, "fixed_after": after,
+            "cvss": metric["score"], "severity": (metric["severity"] or severity(metric["score"])).upper(),
+            "vector": metric["vector"], "cvss_version": metric["version"], "score_source": metric["source"],
+            "nvd_url": f"https://nvd.nist.gov/vuln/detail/{cve}" if cve else None}
+
+
+def _osv_findings(pkgs, ecosystem, offline, progress, errors):
+    ids = sources.osv_batch([(p["name"], p["version"]) for p in pkgs], offline=offline, ecosystem=ecosystem)
+    findings = []
     for p in pkgs:
         groups = {}
         for vid in ids.get((p["name"], p["version"]), []):
@@ -84,34 +105,67 @@ def run(inventory, offline=False, progress=None):
                 continue
             cves = sorted(a for a in [osv.get("id", "")] + osv.get("aliases", []) if a.startswith("CVE-"))
             gid = cves[0] if cves else osv["id"]
-            g = groups.setdefault(gid, {"id": gid, "cve": cves[0] if cves else None, "advisories": set(),
-                                        "summary": "", "fixed": None, "osv_vector": None})
+            g = groups.setdefault(gid, {"cve": cves[0] if cves else None, "advisories": set(), "summary": "",
+                                        "fixed": None, "osv_vector": None})
             g["advisories"].add(osv["id"])
             g["summary"] = g["summary"] or osv.get("summary") or (osv.get("details") or "").split("\n")[0][:240]
-            fx = fixed_versions(osv, p["key"], p["version"])
-            if fx and (g["fixed"] is None or _v(fx) < _v(g["fixed"])):
+            fx = fixed_versions(osv, p["name"], p["version"], ecosystem)
+            if fx and (g["fixed"] is None or versions.compare(fx, g["fixed"], ecosystem) < 0):
                 g["fixed"] = fx
             g["osv_vector"] = g["osv_vector"] or osv_vector(osv)
-        for g in groups.values():
-            metric = None
-            if g["cve"]:
-                if progress and sources.cached("nvd", g["cve"], max_age_h=24 * 7) is None and not offline:
-                    progress(f"NIST NVD lookup {g['cve']}")
-                try:
-                    metric = nvd_metric(sources.nvd_cve(g["cve"], offline=offline))
-                except Exception as e:
-                    errors.append(f"NVD {g['cve']}: {e}")
-            if (not metric or metric.get("score") is None) and g["osv_vector"]:
-                sc = base_score(g["osv_vector"])
-                metric = {"score": sc, "severity": severity(sc), "vector": g["osv_vector"], "version": g["osv_vector"][5:8],
-                          "source": "calculated from the advisory's CVSS vector", "nvd_scored": False}
-            metric = metric or {"score": None, "severity": "UNKNOWN", "vector": None, "version": None,
-                                "source": "no score published", "nvd_scored": False}
-            findings.append({"package": p["name"], "key": p["key"], "version": p["version"], "id": g["id"], "cve": g["cve"],
-                             "advisories": sorted(g["advisories"]), "summary": g["summary"], "fixed_in": g["fixed"],
-                             "cvss": metric["score"], "severity": (metric["severity"] or severity(metric["score"])).upper(),
-                             "vector": metric["vector"], "cvss_version": metric["version"], "score_source": metric["source"],
-                             "nvd_url": f"https://nvd.nist.gov/vuln/detail/{g['cve']}" if g["cve"] else None})
-    findings.sort(key=lambda f: (-(f["cvss"] or 0), f["package"]))
-    return {"agent": "vulnerabilities", "findings": findings, "errors": errors,
-            "packages_scanned": len(pkgs), "vulnerable_packages": sorted({f["package"] for f in findings})}
+        for gid, g in groups.items():
+            metric = _score(g["cve"], g["osv_vector"], offline, errors, progress)
+            findings.append(_finding(p, gid, g["cve"], g["advisories"], g["summary"], g["fixed"], metric))
+    return findings, []
+
+
+def _nvd_findings(pkgs, offline, progress, errors):
+    findings, unchecked = [], []
+    for p in pkgs:
+        products = cpe.products_for(p["name"])
+        if not products:
+            unchecked.append({"package": p["name"], "version": p["version"],
+                              "reason": "not in DiagnostIQ's list of C/C++ libraries tracked at NIST"})
+            continue
+        found_any, by_cve = False, {}
+        for vendor, product in products:
+            if progress and sources.cached("nvd_product", f"{vendor}_{product}", max_age_h=24) is None and not offline:
+                progress(f"NIST NVD lookup {vendor}:{product}")
+            try:
+                data = sources.nvd_product(vendor, product, offline=offline)
+            except Exception as e:
+                errors.append(f"NVD {vendor}:{product}: {e}")
+                continue
+            if not data:
+                continue
+            if data.get("total"):
+                found_any = True
+            for cve in data.get("cves", []):
+                if cve.get("status") == "Rejected" or cve["id"] in by_cve:
+                    continue
+                hit = cpe.affects(cve, vendor, product, p["version"])
+                if hit is not None:
+                    by_cve[cve["id"]] = (cve, hit)
+        if not found_any:
+            unchecked.append({"package": p["name"], "version": p["version"], "reason": "NIST returned no records for this library"})
+            continue
+        for cid, (cve, hit) in by_cve.items():
+            metric = nvd_metric(cve)
+            findings.append(_finding(p, cid, cid, {cid}, cve.get("summary", ""), hit["fixed"], metric, hit.get("after")))
+    return findings, unchecked
+
+
+def run(inventory, offline=False, progress=None):
+    pkgs = inventory["packages"]
+    eco = inventory.get("ecosystem", "PyPI")
+    errors = []
+    if eco == "C/C++":
+        findings, unchecked = _nvd_findings(pkgs, offline, progress, errors)
+        source = "NIST NVD product records (CPE)"
+    else:
+        findings, unchecked = _osv_findings(pkgs, eco, offline, progress, errors)
+        source = "OSV"
+    findings.sort(key=lambda f: (-(f["cvss"] or 0), f["package"], f["id"]))
+    return {"agent": "vulnerabilities", "ecosystem": eco, "source": source, "findings": findings, "errors": errors,
+            "unchecked": unchecked, "packages_scanned": len(pkgs),
+            "vulnerable_packages": sorted({f["package"] for f in findings})}

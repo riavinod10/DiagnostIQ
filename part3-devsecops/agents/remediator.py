@@ -138,7 +138,7 @@ def run(project, inv, plan, out_dir, threshold=7.0, ask=None, apply=False, offli
         if passed:
             success = {"strategy": name, "targets": targets, "requirements": req}
             break
-    result = {"agent": "remediator", "work_dir": str(work), "attempts": attempts, "success": bool(success),
+    result = {"agent": "remediator", "work_dir": str(work), "attempts": attempts, "success": bool(success), "verified": True,
               "strategy": success["strategy"] if success else None, "applied": False, "diff": "", "files_changed": []}
     if not success:
         return result

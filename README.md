@@ -8,7 +8,7 @@ DiagnostIQ answers three questions about a Windows PC and the software on it, an
 |---|---|---|
 | **Part 1** | Why is this app slow? | A C library records every function call inside a program: how often, how long, CPU vs waiting, memory and call stacks. For apps that can't be rebuilt, Windows event tracing records their files, registry and network activity. The AI explains the root cause. |
 | **Part 2** | Is this PC healthy right now? | Captures CPU, memory, disk, network, latency and TCP counters live between start and stop, finds what is unusual for this PC with three detectors, and writes an anomaly report. |
-| **Part 3** | Is this project safe to ship? | Autonomous agents in the build pipeline find every third-party library, look up each vulnerability's CVSS score at NIST, block the build at 7.0 or above, and can upgrade, re-test, repair the code and open a pull request. |
+| **Part 3** | Is this project safe to ship? | Autonomous agents in the build pipeline find every third-party library in a Python, Java or C/C++ project, look up each vulnerability's CVSS score at NIST, block the build at 7.0 or above, and move each library to a safe version. For Python they also re-test, repair the code and open a pull request. |
 
 It runs locally as a Windows app with a dashboard in the browser. Nothing is uploaded except the short AI prompts described [below](#ai-and-privacy).
 
@@ -60,7 +60,7 @@ The left rail is grouped by part, and each part has its own colour: purple for P
 
 ![System page](docs/images/app-system.png)
 
-**Security (Part 3).** Checks the included demo project or any folder with a `requirements.txt`. **Scan** runs the gate; **Scan and fix** runs all four agents.
+**Security (Part 3).** Checks one of the included demo projects (Python, Java or C/C++) or any folder with a `requirements.txt`, `pom.xml`, `build.gradle`, `conanfile.txt`, `conanfile.py` or `vcpkg.json`. **Scan** runs the gate; **Scan and fix** runs all four agents.
 
 ![Security page](docs/images/app-security.png)
 
@@ -91,7 +91,9 @@ The run recorded 503,058 events in 0.56 s. The library measured its own cost at 
 
 All 13 test events were detected. The memory test grows memory gradually, so it is caught last. [Part 2's README](part2-sysmon/README.md#measured-results) has every run and the incidents outside the test windows.
 
-**Part 3: the demo project went from blocked to passing.** It had 33 known vulnerabilities in 5 of 6 packages: 14 at CVSS 7.0 or above (the highest 9.8) and 5 without a score. The agents upgraded 6 packages. The tests failed on the new versions, the AI repaired 2 files of the app's code, and all 6 tests passed. A re-scan found no vulnerability at or above 7.0. The impact check then undid each change on its own, proving which upgrade needed which change (PyYAML 6 and Jinja2 3) and that the others needed none. In GitHub Actions the gate failed on `main`, the fix run opened [a pull request](https://github.com/riavinod10/DiagnostIQ/pull/1), and the gate passed on it. The demo project on `main` stays vulnerable on purpose, so the red ✗ next to commits there is the gate doing its job.
+**Part 3: the demo project went from blocked to passing.** It had 33 known vulnerabilities in 5 of 6 packages: 14 at CVSS 7.0 or above (the highest 9.8) and 5 without a score. The agents upgraded 6 packages. The tests failed on the new versions, the AI repaired 2 files of the app's code, and all 6 tests passed. A re-scan found no vulnerability at or above 7.0. The impact check then undid each change on its own, proving which upgrade needed which change (PyYAML 6 and Jinja2 3) and that the others needed none. In GitHub Actions the gate failed on `main`, the fix run opened [a pull request](https://github.com/riavinod10/DiagnostIQ/pull/1), and the gate passed on it. The demo projects on `main` stay vulnerable on purpose, so the red ✗ next to commits there is the gate doing its job.
+
+**Part 3: the Java and C/C++ demos, 16 Dec.** The Java demo (Maven) had 61 known vulnerabilities across all 6 packages, 48 at CVSS 7.0 or above, the highest Log4Shell at 10.0. The agents proposed 6 upgrades in `pom.xml` and the re-scan found no known vulnerability. The C++ demo (Conan) had 145 known vulnerabilities in 5 of 6 libraries, 77 at CVSS 7.0 or above, the highest 9.8; fmt is not in the C/C++ product list, so it was reported as not checked. The agents proposed 5 upgrades to real ConanCenter releases in `conanfile.txt` (OpenSSL moved to the 3.x line, because the later 1.1.1 fixes are only sold under paid support) and the re-scan found no known vulnerability. Neither was built or tested, and the reports say so.
 
 ## Sample reports
 
@@ -125,7 +127,7 @@ flowchart TB
     C[collector.py] --> DT[detect.py<br>z-score, isolation forest, rules]
   end
   subgraph P3[Part 3 · part3-devsecops]
-    I[inventory] --> V[vulnerabilities<br>OSV and NIST NVD] --> G[CVSS gate] --> A[advisor] --> R[remediator and impact check]
+    I[inventory<br>Python, Java, C/C++] --> V[vulnerabilities<br>OSV and NIST NVD] --> G[CVSS gate] --> A[advisor] --> R[remediator or proposer<br>and impact check]
   end
   D --> P1
   D --> P2
@@ -144,7 +146,7 @@ Each part follows the same pattern: **collect** raw data, **analyse** it with de
 |---|---|---|---|
 | 1 | `lib/calltrace.c` (in the program, via `-finstrument-functions`) or `etwtrace/ct_etw.c` (ETW kernel providers) | `analyze_calls.py`, `analyze_etw.py` | `report_calls.py`, `report_etw.py` |
 | 2 | `collector.py` (psutil and Windows TCP counters, one sample a second) | `detect.py` | `report.py` |
-| 3 | `agents/inventory.py`, `agents/vulns.py` | `agents/gate.py`, `agents/advisor.py`, `agents/remediator.py`, `agents/impact.py` | `report.py`, and `pr_body.md` for the pull request |
+| 3 | `agents/inventory.py`, `agents/manifests.py`, `agents/vulns.py` | `agents/gate.py`, `agents/advisor.py`, `agents/remediator.py` (Python), `agents/proposer.py` (Java, C/C++), `agents/impact.py` | `report.py`, and `pr_body.md` for the pull request |
 
 ## AI and privacy
 
@@ -159,7 +161,7 @@ Reports use AI for the written explanation only. **Settings** offers four choice
 
 The AI is sent the findings and their numbers: function names and timings, file paths and timings for traced apps, metric values and baselines, package names and CVE IDs. Raw traces, file contents and metric logs are not sent. With **Hide my Windows user name in reports** on (the default), paths like `C:\Users\you\Documents` become `C:\Users\<user>\Documents`.
 
-Part 3 also queries the public OSV and NIST NVD databases with package names and versions.
+Part 3 also queries the public OSV and NIST NVD databases with package names and versions, and reads ConanCenter's and vcpkg's public release lists from GitHub.
 
 ## Run from source
 
@@ -199,8 +201,8 @@ This creates `dist\DiagnostIQ\DiagnostIQ.exe` and `dist\DiagnostIQ-windows.zip`.
 | `dashboard/` | the local web server and the pages |
 | `part1-calltrace/` | Part 1: C library, ETW tracer, demo program, analyzers and report templates |
 | `part2-sysmon/` | Part 2: collector, detectors, test scenarios and report |
-| `part3-devsecops/` | Part 3: agents, pipeline, demo project and report |
-| `.github/workflows/devsecops.yml` | Part 3 in GitHub Actions: the CVSS gate on every push, and the fix run that opens a pull request |
+| `part3-devsecops/` | Part 3: agents, pipeline, demo projects (Python, Java, C/C++), tests and report |
+| `.github/workflows/devsecops.yml` | Part 3 in GitHub Actions: the CVSS gate on all three demo projects on every push, and the fix run that opens a pull request |
 | `common/` | AI client, relay settings, charts and the shared report theme |
 | `relay/` | the Cloudflare Worker behind the Built-in AI |
 | `packaging/` | PyInstaller spec, launcher, icon and build script |
@@ -212,5 +214,6 @@ This creates `dist\DiagnostIQ\DiagnostIQ.exe` and `dist\DiagnostIQ-windows.zip`.
 - Function profiling needs the program's source and a rebuild with clang. Any other app can be traced, at the level of files, registry and network rather than functions.
 - App tracing needs administrator rights.
 - Part 2 judges "unusual" against the same session, so a PC that is overloaded the whole time shows up as session-wide issues rather than incidents.
-- Part 3 covers Python projects with a pinned `requirements.txt`, and a fix is only as trustworthy as the project's tests.
+- Part 3 reads pinned versions from Python, Java and C/C++ dependency files. C/C++ libraries are matched to NIST records by name from a list of about 40 common libraries; others are reported as not checked.
+- Scan and fix installs, tests and repairs Python projects. For Java and C/C++ it proposes the safe versions without building them, so the project's own build and tests have to confirm the change. A fix is only as trustworthy as the tests.
 - The explanations in reports are AI-written and can be wrong. The findings and numbers next to them are not AI-generated.

@@ -1,0 +1,14 @@
+[requires]
+openssl/1.1.1k
+zlib/1.2.11
+libcurl/7.79.1
+libpng/1.6.37
+sqlite3/3.36.0
+fmt/8.1.1
+
+[generators]
+CMakeDeps
+CMakeToolchain
+
+[layout]
+cmake_layout

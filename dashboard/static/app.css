@@ -393,3 +393,4 @@ body[data-part="3"], .p3 { --accent: var(--p3); --accent-ink: var(--p3-ink); --a
 @media (max-width: 720px) { .top.has-field .field { -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,.35), transparent); mask-image: linear-gradient(to bottom, rgba(0,0,0,.35), transparent); } }
 .top.hero .brand { margin: 0 0 14px !important; max-width: none !important; font: 900 clamp(40px, 3.6vw, 64px)/1 var(--dots); color: var(--ink); letter-spacing: 0.01em; }
 .top.hero h1 { font-size: clamp(24px, 1.7vw, 30px); }
+#sec-demo { margin-top: 12px; }

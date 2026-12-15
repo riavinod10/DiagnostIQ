@@ -2,10 +2,12 @@
 {% block title %}DiagnostIQ DevSecOps · {{ project }}{% endblock %}
 {% block eyebrow %}DiagnostIQ DevSecOps · dependency security{% endblock %}
 {% block heading %}Is <code>{{ project }}</code> safe to ship?{% endblock %}
-{% block meta %}{{ b.inventory.manifest.split('/')[-1].split('\\')[-1] }} &middot; {{ b.vulns.packages_scanned }} packages &middot; build fails at CVSS {{ "%.1f"|format(r.threshold) }} or above &middot; generated {{ generated }}{% endblock %}
+{% block meta %}{{ language }} &middot; {{ manifest }} &middot; {{ b.vulns.packages_scanned }} packages &middot; build fails at CVSS {{ "%.1f"|format(r.threshold) }} or above &middot; generated {{ generated }}{% endblock %}
 {% block verdict %}
 <div class="verdict">
-  {% if fix and fix.success and fix.gate_after.passed %}<span class="tag ok">Fixed</span>
+  {% if fix and fix.success and not verified %}<span class="tag{{ ' ok' if fix.gate_after.passed else '' }}">Fix proposed</span>
+  <p>The build was blocked by <b>{{ b.gate.blocking|length }} vulnerabilit{{ "y" if b.gate.blocking|length == 1 else "ies" }}</b>. The agents wrote the smallest safe versions of {{ upgrades|length }} package{{ "s" if upgrades|length != 1 }} into <code>{{ manifest }}</code>{% if fix.gate_after.passed %} and <b>the re-scan passes the gate</b>{% else %}, but the re-scan is still blocked: {{ fix.gate_after.reason }}{% endif %}. <b>Not built or tested</b>: run the project's build and tests before merging.</p>
+  {% elif fix and fix.success and fix.gate_after.passed %}<span class="tag ok">Fixed</span>
   <p>The build was blocked by <b>{{ b.gate.blocking|length }} vulnerabilit{{ "y" if b.gate.blocking|length == 1 else "ies" }}</b>. The agents upgraded {{ upgrades|length }} package{{ "s" if upgrades|length != 1 }}{% if fix.files_changed|length > 1 %}, repaired the code{% endif %}, the tests pass and <b>the gate now passes</b>.</p>
   {% elif not b.gate.passed %}<span class="tag">Build blocked</span>
   <p><b>{{ b.gate.reason }}</b>{% if fix and not fix.success %} The fix agent could not make the tests pass.{% endif %}</p>
@@ -24,7 +26,7 @@
     <div class="s">{{ findings[0].severity|lower if findings else "nothing found" }}</div></div>
   <div class="kpi"><div class="k">Highest CVSS after</div>
     <div class="v">{% if fix and fix.success %}{{ "%.1f"|format(fix.gate_after.worst) if fix.gate_after.worst is not none else "0" }}{% else %}–{% endif %}</div>
-    <div class="s">{% if fix and fix.success %}{{ "gate passes" if fix.gate_after.passed else "still blocked" }}{% else %}no fix run{% endif %}</div></div>
+    <div class="s">{% if fix and fix.success %}{{ "gate passes" if fix.gate_after.passed else "still blocked" }}{% if not verified %}, not tested{% endif %}{% else %}no fix run{% endif %}</div></div>
 </div>
 {% endblock %}
 
@@ -46,41 +48,50 @@
     <div class="finding info">
       <div class="top"><span class="kind">1 · Inventory</span><span class="chip info">done</span></div>
       <div class="metric">{{ b.inventory.packages|length }} pinned packages</div>
-      <p>Read the dependency list and recorded each exact version.{% if b.inventory.unpinned %} {{ b.inventory.unpinned|length }} package{{ "s have" if b.inventory.unpinned|length != 1 else " has" }} no exact version and cannot be checked reliably.{% endif %}</p>
+      <p>Read <code>{{ manifest }}</code> ({{ language }}) and recorded each exact version.{% if b.inventory.unpinned %} {{ b.inventory.unpinned|length }} package{{ "s have" if b.inventory.unpinned|length != 1 else " has" }} no exact version and cannot be checked reliably.{% endif %}</p>
     </div>
     <div class="finding {{ 'high' if b.gate.blocking else 'info' }}">
       <div class="top"><span class="kind">2 · Vulnerabilities and CVSS</span><span class="chip {{ 'high' if b.gate.blocking else 'info' }}">{{ "gate failed" if not b.gate.passed else "gate passed" }}</span></div>
       <div class="metric">{{ findings|length }} known vulnerabilit{{ "y" if findings|length == 1 else "ies" }}</div>
-      <p>Matched every version against the OSV advisory database, then took each CVSS score from NIST's National Vulnerability Database.
-        {% for k, v in sources.items() %}{{ v }} from {{ k }}{{ "; " if not loop.last else "." }}{% endfor %}</p>
+      <p>{% if inv.ecosystem == "C/C++" %}Matched every version against the affected version ranges in NIST's National Vulnerability Database records for each library, and took the CVSS score from the same record.{% else %}Matched every version against the OSV advisory database, then took each CVSS score from NIST's National Vulnerability Database.{% endif %}{% if unchecked %} {{ unchecked|length }} package{{ "s" if unchecked|length != 1 }} could not be checked (listed below).{% endif %}
+        {% for k, v in sources.items() %}{{ v }} {{ k if k.startswith("calculated") else "from " ~ k }}{{ "; " if not loop.last else "." }}{% endfor %}</p>
     </div>
     <div class="finding info">
       <div class="top"><span class="kind">3 · Advisor</span><span class="chip {{ 'info' if plan else '' }}">{{ "done" if plan else "not needed" }}</span></div>
       {% if plan %}<div class="metric">{{ plan.plans|length }} upgrade{{ "s" if plan.plans|length != 1 }} planned</div>
-      <p>Chose the latest stable release for each vulnerable package, checked that the new set installs together{% if plan.resolution.added %} (and added {{ plan.resolution.added|join(", ") }} so it does){% endif %}, and kept the smallest safe version as a fallback.</p>
+      {% if verified %}<p>Chose the latest stable release for each vulnerable package, checked that the new set installs together{% if plan.resolution.added %} (and added {{ plan.resolution.added|join(", ") }} so it does){% endif %}, and kept the smallest safe version as a fallback.</p>
+      {% else %}<p>Chose, for each vulnerable package, the smallest version that fixes every vulnerability listed for it, so the jump is as small as possible.</p>{% endif %}
       {% else %}<div class="metric">Nothing to plan</div><p>The gate passed, so no upgrade was needed.</p>{% endif %}
     </div>
+    {% if fix and not verified %}
+    <div class="finding medium">
+      <div class="top"><span class="kind">4 · Fix and re-scan</span><span class="chip medium">proposed, not tested</span></div>
+      <div class="metric">{{ manifest }} {{ "updated" if fix.applied else "change proposed" }}</div>
+      <p>Wrote the safe versions into a copy of <code>{{ manifest }}</code>{% if fix.applied %} and into the project{% endif %}, then scanned it again: {{ fix.gate_after.reason }} The project was not built or tested, because that needs {{ fix.build_tools }}. Run the build and tests before merging.</p>
+    </div>
+    {% else %}
     <div class="finding {{ 'info' if fix and fix.success else ('high' if fix else 'low') }}">
       <div class="top"><span class="kind">4 · Fix and re-test</span><span class="chip {{ 'info' if fix and fix.success else ('high' if fix else '') }}">{{ ("tests pass" if fix.success else "tests fail") if fix else "not run" }}</span></div>
       {% if fix %}<div class="metric">{% if fix.success %}{{ fix.files_changed|length }} file{{ "s" if fix.files_changed|length != 1 }} changed{% else %}Could not fix{% endif %}</div>
       <p>Installed the upgrades in a clean environment and ran the test suite{% if fix.files_changed|length > 1 %}; when the tests broke, the AI repaired the app's code (never the tests) and the suite was run again{% endif %}. {% if fix.success %}Used the {{ fix.strategy }} versions, then re-scanned: {{ fix.gate_after.reason }}{% endif %}</p>
       {% else %}<div class="metric">Run <code>pipeline.py fix</code></div><p>This report is a scan only.</p>{% endif %}
     </div>
+    {% endif %}
   </div>
 </section>
 
 {% if upgrades %}
 <section>
-  <div class="sh"><h2>Upgrades and what they meant for the code</h2><span class="note">checked by undoing each code change and re-running the tests</span></div>
+  <div class="sh"><h2>{% if verified %}Upgrades and what they meant for the code{% else %}Proposed upgrades{% endif %}</h2><span class="note">{% if verified %}checked by undoing each code change and re-running the tests{% else %}not built or tested{% endif %}</span></div>
   <div class="card">
     <table>
-      <thead><tr><th>Package</th><th>Version</th><th>Effect on the app</th><th>Evidence</th></tr></thead>
+      <thead><tr><th>Package</th><th>Version</th>{% if verified %}<th>Effect on the app</th><th>Evidence</th>{% else %}<th>Fixes</th>{% endif %}</tr></thead>
       <tbody>
       {% for u in upgrades %}{% set e = u.effect %}
         <tr><td><b>{{ u.package }}</b>{% if u.major_jump %} <span class="chip medium">major version</span>{% endif %}
             <div class="muted" style="font-size:12px">{{ u.strategy }}</div></td>
-          <td class="mono ver">{{ u.current }}<span class="arrow">→</span><b>{{ u.to }}</b></td>
-          <td>{% if e %}<span class="eff {{ e.label }}">{{ e.verdict }}</span>{% else %}<span class="muted">not checked</span>{% endif %}</td>
+          <td class="mono ver">{{ u.current }}<span class="arrow">→</span><b>{{ u.to or ("newer than " ~ u.newer_than if u.newer_than else "no fix yet") }}</b></td>
+          {% if verified %}<td>{% if e %}<span class="eff {{ e.label }}">{{ e.verdict }}</span>{% else %}<span class="muted">not checked</span>{% endif %}</td>{% endif %}
           <td style="font-size:12.5px">{% if e %}
             {% for c in e.checks %}<div><code>{{ c.file }}</code>: {% if c.needed and e.key in c.blamed %}without the change the tests fail with <span class="mono">{{ c.errors[0] if c.errors else "an error" }}</span>{% elif c.needed %}its {{ e.package }} import replaces the one that broke{% else %}changed, but the tests also pass without it{% endif %}</div>{% endfor %}
             {% if not e.checks and e.calls %}<div>App uses {% for c in e.calls[:4] %}<code>{{ c.name }}</code> <span class="muted">({{ c.where }})</span>{{ ", " if not loop.last }}{% endfor %}; tests pass.</div>{% endif %}
@@ -131,12 +142,24 @@
             <td class="n"><span class="sev"><span class="dot" style="background:{{ sev_color[f.severity] }}"></span>{{ "%.1f"|format(f.cvss) if f.cvss is not none else "–" }}</span>
               <div class="muted" style="font-size:12px">{{ f.severity|lower }}</div></td>
             <td class="muted" style="font-size:12.5px">{{ f.score_source }}{% if f.cvss_version %} · CVSS {{ f.cvss_version }}{% endif %}</td>
-            <td class="mono">{{ f.fixed_in or "no fix yet" }}</td></tr>
+            <td class="mono">{{ f.fixed_in or ("after " ~ f.fixed_after if f.fixed_after else "no fix yet") }}</td></tr>
         {% else %}<tr><td colspan="5" class="muted">No known vulnerabilities.</td></tr>{% endfor %}
         </tbody>
       </table>
     </div>
   </details>
+
+  {% if unchecked %}
+  <details class="card" style="margin-top:12px" open>
+    <summary>Not checked ({{ unchecked|length }})</summary>
+    <div class="inner">
+      <table>
+        <thead><tr><th>Package</th><th>Why</th></tr></thead>
+        <tbody>{% for u in unchecked %}<tr><td><b>{{ u.package }}</b> <span class="muted mono">{{ u.version }}</span></td><td class="muted">{{ u.reason }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+  </details>
+  {% endif %}
 
   {% if fix and fix.success %}
   <details class="card" style="margin-top:12px">
@@ -147,7 +170,7 @@
         <tbody>
         {% for f in after %}
           <tr><td><b>{{ f.package }}</b> <span class="muted mono">{{ f.version }}</span></td><td>{{ f.id }}</td>
-            <td class="n">{{ "%.1f"|format(f.cvss) if f.cvss is not none else "–" }}</td><td class="mono">{{ f.fixed_in or "no fix yet" }}</td></tr>
+            <td class="n">{{ "%.1f"|format(f.cvss) if f.cvss is not none else "–" }}</td><td class="mono">{{ f.fixed_in or ("after " ~ f.fixed_after if f.fixed_after else "no fix yet") }}</td></tr>
         {% else %}<tr><td colspan="4" class="muted">Nothing left: every known vulnerability is fixed.</td></tr>{% endfor %}
         </tbody>
       </table>
@@ -166,6 +189,7 @@
           <tr><td class="muted">{{ a.strategy }}</td><td>{{ a.step }}</td>
             <td>{% if a.counts %}<span class="{{ 'ok' if a.ok else 'miss' }}">{{ a.counts.passed }} passed, {{ a.counts.failed }} failing</span>
               {% elif a.files %}<span class="ok">changed {{ a.files|join(", ") }}</span> <span class="muted">{{ a.detail }}</span>
+              {% elif a.skipped %}<span class="muted">not run: {{ a.detail[9:220] if a.detail.startswith("not run: ") else a.detail[:220] }}</span>
               {% else %}<span class="{{ 'ok' if a.ok else 'miss' }}">{{ "ok" if a.ok else "failed" }}</span> <span class="muted">{{ a.detail[:200] }}</span>{% endif %}</td></tr>
         {% endfor %}
         </tbody>
@@ -180,10 +204,13 @@
 <h4>How this works</h4>
 <p>Four agents run one after another. The decisions that must be exact are made by code; AI is used where judgement helps.</p>
 <ul>
-  <li><b>Inventory</b> reads the pinned versions from the project's requirements file.</li>
-  <li><b>Vulnerabilities</b> asks the OSV database which advisories affect each version, merges duplicates under their CVE, and takes the CVSS score from NIST's National Vulnerability Database. When NIST has not scored a CVE itself, the score NIST lists from the reporting organisation is used, and failing that it is calculated from the advisory's CVSS vector. The source is shown for every score.</li>
+  <li><b>Inventory</b> reads the pinned versions from the project's dependency file: <code>requirements.txt</code> for Python, <code>pom.xml</code> or <code>build.gradle</code> for Java, <code>conanfile.txt</code>, <code>conanfile.py</code> or <code>vcpkg.json</code> for C/C++.</li>
+  {% if inv.ecosystem == "C/C++" %}<li><b>Vulnerabilities</b> looks up each C/C++ library in NIST's National Vulnerability Database by its product name, and keeps every CVE whose affected version range includes the pinned version. The CVSS score and the first fixed version come from the same NIST record. Libraries that are not in DiagnostIQ's product list are reported as not checked rather than as safe.</li>
+  {% else %}<li><b>Vulnerabilities</b> asks the OSV database which advisories affect each version, merges duplicates under their CVE, and takes the CVSS score from NIST's National Vulnerability Database. When NIST has not scored a CVE itself, the score NIST lists from the reporting organisation is used, and failing that it is calculated from the advisory's CVSS vector. The source is shown for every score.</li>{% endif %}
   <li><b>The gate</b> is plain code: any vulnerability at CVSS {{ "%.1f"|format(r.threshold) }} or above, or without any score, fails the build.</li>
-  <li><b>Advisor</b> picks the latest stable release of each vulnerable package, keeps the smallest safe version as a fallback, and checks with pip that the new set installs together.</li>
-  <li><b>Fix and re-test</b> installs the upgrades in a clean environment and runs the tests. If they fail, the AI may change the application's code (never its tests) up to twice; if that is not enough, the smallest safe versions are tried. Each code change is then undone on its own and the tests re-run, so the report shows which upgrade really needed it and the error it prevents. The upgraded project is scanned again before anything is proposed.</li>
+  {% if inv.ecosystem != "PyPI" %}<li><b>Advisor</b> picks, for each vulnerable package, the smallest version that fixes all of its listed vulnerabilities.</li>
+  <li><b>Fix and re-scan</b> writes those versions into the dependency file and scans it again. Python projects are also installed, tested and repaired automatically; {{ language }} projects are not built here, because that needs {{ fix.build_tools if fix else "their build tools" }}, so the change is proposed for the project's own build and tests to confirm.</li>
+  {% else %}<li><b>Advisor</b> picks the latest stable release of each vulnerable package, keeps the smallest safe version as a fallback, and checks with pip that the new set installs together.</li>
+  <li><b>Fix and re-test</b> installs the upgrades in a clean environment and runs the tests. If they fail, the AI may change the application's code (never its tests) up to twice; if that is not enough, the smallest safe versions are tried. Each code change is then undone on its own and the tests re-run, so the report shows which upgrade really needed it and the error it prevents. The upgraded project is scanned again before anything is proposed.</li>{% endif %}
 </ul>
 {% endblock %}

@@ -34,6 +34,17 @@ P1_OUT, P1_REPORTS = P1 / "out", P1 / "reports"
 P2_SESSIONS, P2_REPORTS = P2 / "sessions", P2 / "reports"
 P3 = ROOT / "part3-devsecops"
 P3_DEMO, P3_REPORTS = P3 / "demo-app", P3 / "reports"
+P3_DEMOS = {"demo": P3 / "demo-app", "demo-java": P3 / "demo-java", "demo-cpp": P3 / "demo-cpp"}
+P3_MANIFESTS = [("requirements.txt", "Python"), ("requirements-prod.txt", "Python"), ("requirements/base.txt", "Python"),
+                ("pom.xml", "Java"), ("build.gradle", "Java"), ("build.gradle.kts", "Java"),
+                ("conanfile.txt", "C/C++"), ("conanfile.py", "C/C++"), ("vcpkg.json", "C/C++")]
+
+
+def p3_language(project):
+    for name, lang in P3_MANIFESTS:
+        if (project / name).is_file():
+            return lang
+    return None
 REPORT_DIRS = [P1_REPORTS, P2_REPORTS, P3_REPORTS]
 IS_WINDOWS = platform.system() == "Windows"
 FROZEN = getattr(sys, "frozen", False)
@@ -561,21 +572,26 @@ class ProfileJob(Job):
 class SecurityJob(Job):
     STEPS = {"scan": ["Reading the dependencies", "Looking up vulnerabilities and CVSS scores", "Writing the report"],
              "fix": ["Reading the dependencies", "Looking up vulnerabilities and CVSS scores", "Choosing safe versions",
-                     "Upgrading, testing and repairing", "Writing the report"]}
+                     "Upgrading, testing and repairing", "Writing the report"],
+             "propose": ["Reading the dependencies", "Looking up vulnerabilities and CVSS scores", "Choosing safe versions",
+                         "Writing the safe versions and re-scanning", "Writing the report"]}
 
     def start(self, req):
         if self.busy():
             return "A security check is already running."
         mode = "fix" if req.get("mode") == "fix" else "scan"
-        if req.get("project") in (None, "", "demo"):
-            project, label = P3_DEMO, "demo-app"
+        if req.get("project") in (None, "") or req.get("project") in P3_DEMOS:
+            project = P3_DEMOS.get(req.get("project") or "demo")
+            label = project.name
         else:
             project = Path(str(req["project"]).strip().strip('"')).expanduser()
             if not project.is_dir():
                 return "That folder doesn't exist."
-            if not any((project / n).exists() for n in ("requirements.txt", "requirements-prod.txt", "requirements/base.txt")):
-                return "That folder has no requirements.txt to check."
+            if not p3_language(project):
+                return ("That folder has no dependency file to check. DiagnostIQ reads requirements.txt (Python), "
+                        "pom.xml or build.gradle (Java), and conanfile.txt, conanfile.py or vcpkg.json (C/C++).")
             label = project.name
+        language = p3_language(project)
         try:
             threshold = float(req.get("threshold") or 7.0)
         except ValueError:
@@ -583,8 +599,9 @@ class SecurityJob(Job):
         s = load_settings()
         args = py_cmd(P3 / "pipeline.py", mode, "--project", str(project), "--threshold", str(threshold),
                       *(["--apply"] if mode == "fix" and req.get("apply") else []), *ai_flags(s))
-        self.reset(state="running", mode=mode, label=label, threshold=threshold, apply=bool(req.get("apply")),
-                   steps=self.STEPS[mode], at=0, lookups=0, log=[], step="Starting", started=time.time())
+        steps = self.STEPS["propose" if mode == "fix" and language != "Python" else mode]
+        self.reset(state="running", mode=mode, label=label, language=language, threshold=threshold, apply=bool(req.get("apply")),
+                   steps=steps, at=0, lookups=0, log=[], step="Starting", started=time.time())
         threading.Thread(target=self.work, args=(args, ai_env(s)), daemon=True).start()
         return None
 
@@ -634,8 +651,10 @@ class SecurityJob(Job):
                 ga = fix.get("gate_after") or {}
                 out.update(fixed=bool(fix["success"] and ga.get("passed")), fix_ok=fix["success"], applied=fix.get("applied"),
                            worst_after=ga.get("worst"), reason_after=ga.get("reason"),
-                           files=[f for f in fix.get("files_changed", []) if not f.endswith(".txt")],
-                           upgrades=len(r["plan"]["plans"]))
+                           files=[f for f in fix.get("files_changed", []) if not f.endswith(".txt")] if fix.get("verified", True) else [],
+                           upgrades=len([p for p in r["plan"]["plans"] if p.get("target")]), verified=fix.get("verified", True),
+                           manifest=Path(r["before"]["inventory"]["manifest"]).name, build_tools=fix.get("build_tools"),
+                           still_open=len(ga.get("blocking", [])) + len(ga.get("unscored", [])))
             pdf = None
             if report and report.exists():
                 self.set(state="pdf", step="Making the PDF")
@@ -689,7 +708,8 @@ def report_info(p):
     elif kind == "profile":
         title = f"{name} profiled"
     elif kind == "security":
-        title = f"{name} {'fixed' if '_fix_' in stem and not found else 'fix attempt' if '_fix_' in stem else 'security scan'}"
+        proposed = tag and tag.group(2) == "Fix proposed"
+        title = f"{name} {'fix proposed' if proposed else 'fixed' if '_fix_' in stem and not found else 'fix attempt' if '_fix_' in stem else 'security scan'}"
     else:
         title = name
     label = {"trace": "Part 1 · app trace", "monitor": "Part 2 · system monitor", "profile": "Part 1 · function profile",

@@ -10,7 +10,7 @@ sys.path.insert(0, str(HERE.parent))
 
 import requests
 
-from agents import advisor, gate, inventory, pyenv, remediator, vulns
+from agents import advisor, gate, inventory, proposer, pyenv, remediator, vulns
 from common.llm import LLMError, ask as llm_ask
 
 OUT = HERE / "out"
@@ -34,9 +34,15 @@ def make_ask(enabled, log):
 def scan(project, threshold, offline, log):
     log(f"Agent 1 · inventory: reading {Path(project).name}")
     inv = inventory.run(project)
-    log(f"  {len(inv['packages'])} pinned packages, {len(inv['unpinned'])} without an exact version")
-    log("Agent 2 · vulnerabilities: OSV advisories, CVSS from NIST NVD")
+    log(f"  {inv['language']} project, {Path(inv['manifest']).name}: {len(inv['packages'])} pinned packages, "
+        f"{len(inv['unpinned'])} without an exact version")
+    if inv["ecosystem"] == "C/C++":
+        log("Agent 2 · vulnerabilities: NIST NVD product records, CVSS from NIST NVD")
+    else:
+        log("Agent 2 · vulnerabilities: OSV advisories, CVSS from NIST NVD")
     vul = vulns.run(inv, offline=offline, progress=lambda m: log(f"  {m}"))
+    for u in vul.get("unchecked", []):
+        log(f"  not checked: {u['package']} {u['version']} ({u['reason']})")
     for e in vul["errors"]:
         log(f"  warning: {e}")
     g = gate.evaluate(vul["findings"], threshold)
@@ -49,7 +55,7 @@ def print_findings(vul, g):
     for f in vul["findings"]:
         flag = "BLOCK" if f["id"] in g["blocking"] else "     "
         score = f"{f['cvss']:.1f}" if f["cvss"] is not None else " -- "
-        print(f"  {flag} {score:>4} {f['severity']:<8} {f['package']} {f['version']:<9} {f['id']:<18} fixed in {f['fixed_in'] or 'no fix'}  [{f['score_source']}]")
+        print(f"  {flag} {score:>4} {f['severity']:<8} {f['package']} {f['version']:<9} {f['id']:<18} fixed in {f['fixed_in'] or ('a version after ' + f['fixed_after'] if f.get('fixed_after') else 'no fix')}  [{f['score_source']}]")
     print(f"Gate (CVSS >= {g['threshold']:.1f}): {'PASS' if g['passed'] else 'FAIL'} - {g['reason']}")
 
 
@@ -90,9 +96,15 @@ def pr_body(project, before, plan, fix):
              f"The dependency gate blocked **{Path(project).name}**: {before['gate']['reason']}", "",
              "| Package | From | To | Why | Fixes |", "|---|---|---|---|---|"]
     for p in plan["plans"]:
-        lines.append(f"| {p['package']} | {p['current']} | {fix.get('targets', {}).get(p['key'], p['target'])} | {p['strategy']} | {', '.join(p['fixes']) or '-'} |")
-    code = [f for f in fix["files_changed"] if not f.endswith(".txt")]
-    lines += ["", f"**Tests:** passed after upgrading ({fix['strategy']} versions)."]
+        to = fix.get("targets", {}).get(p["key"], p["target"]) or (f"newer than {p['newer_than']}" if p.get("newer_than") else "no fixed release yet")
+        lines.append(f"| {p['package']} | {p['current']} | {to} | {p['strategy']} | {', '.join(p['fixes']) or '-'} |")
+    code = [f for f in fix["files_changed"] if not f.endswith(".txt")] if fix.get("verified", True) else []
+    if fix.get("verified", True):
+        lines += ["", f"**Tests:** passed after upgrading ({fix['strategy']} versions)."]
+    else:
+        lines += ["", f"**Not built or tested.** These are the smallest versions that fix every listed vulnerability. "
+                      f"Building the project needs {fix.get('build_tools') or 'its build tools'}, so run the build and "
+                      f"tests before merging."]
     if code:
         lines.append(f"**Code changes made by the fix agent:** {', '.join(code)}.")
         for a in fix["attempts"]:
@@ -107,7 +119,8 @@ def pr_body(project, before, plan, fix):
                   "| Package | Effect on the app | Evidence |", "|---|---|---|"]
         for e in effects:
             lines.append(f"| {e['package']} {e['from']} → {e['to']} | {e['verdict']} | {impact_evidence(e)} |")
-    lines += ["", f"_Only as strong as the test suite: {tests_line(fix)}._"]
+    if fix.get("verified", True):
+        lines += ["", f"_Only as strong as the test suite: {tests_line(fix)}._"]
     lines += ["", "_Opened automatically by the DiagnostIQ DevSecOps agents._"]
     return "\n".join(lines) + "\n"
 
@@ -140,6 +153,22 @@ def main():
     if args.command == "fix":
         if g["passed"]:
             log("Nothing to fix: the gate already passes.")
+        elif inv["ecosystem"] != "PyPI":
+            log("Agent 3 · advisor: choosing safe versions")
+            plan = advisor.run_static(inv, vul)
+            for p in plan["plans"]:
+                log(f"  {p['package']}: {p['current']} -> {p['target'] or ('a version newer than ' + p['newer_than'] if p.get('newer_than') else 'no fixed release yet')}")
+            log("Agent 4 · fix: write the safe versions and re-scan (not built or tested)")
+            fix = proposer.run(args.project, inv, plan, OUT, args.threshold, apply=args.apply, offline=args.offline, log=log)
+            fix["targets"] = {p["key"]: p["target"] for p in plan["plans"]}
+            result.update(plan=plan, fix=fix)
+            print("\nAfter the proposed upgrade:")
+            print_findings(fix["vulns_after"], fix["gate_after"])
+            if fix["success"]:
+                OUT.mkdir(parents=True, exist_ok=True)
+                (OUT / "pr_body.md").write_text(pr_body(args.project, before, plan, fix), encoding="utf-8")
+                (OUT / "fix.diff").write_text(fix["diff"], encoding="utf-8")
+                log(f"PR description written to {OUT / 'pr_body.md'}")
         else:
             try:
                 pyenv.tool_python()

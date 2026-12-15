@@ -18,13 +18,31 @@ SYSTEM = ("You are a DevSecOps engineer writing a short security summary for dev
 
 def facts(r):
     b = r["before"]
-    lines = [f"Project: {Path(r['project']).name}. Gate: fail the build when any CVSS >= {r['threshold']:.1f}.",
+    inv = b["inventory"]
+    lines = [f"Project: {Path(r['project']).name}, a {inv.get('language', 'Python')} project ({Path(inv['manifest']).name}). "
+             f"Gate: fail the build when any CVSS >= {r['threshold']:.1f}.",
              f"Packages scanned: {b['vulns']['packages_scanned']}. Vulnerable packages: {', '.join(b['vulns']['vulnerable_packages']) or 'none'}.",
              f"Gate before: {'PASS' if b['gate']['passed'] else 'FAIL'} - {b['gate']['reason']}", "Vulnerabilities:"]
-    for f in b["vulns"]["findings"]:
+    shown = b["vulns"]["findings"][:40]
+    for f in shown:
         lines.append(f"- {f['package']} {f['version']}: {f['id']} CVSS {f['cvss']} {f['severity']} ({f['score_source']}), fixed in {f['fixed_in']}: {f['summary'][:140]}")
+    rest = b["vulns"]["findings"][40:]
+    if rest:
+        lines.append(f"- and {len(rest)} more with lower scores (highest {max((f['cvss'] or 0) for f in rest):.1f}) in "
+                     f"{', '.join(sorted({f['package'] for f in rest}))}.")
+    for u in b["vulns"].get("unchecked", []):
+        lines.append(f"Not checked: {u['package']} {u['version']} ({u['reason']}).")
     fix = r.get("fix")
-    if fix:
+    if fix and not fix.get("verified", True):
+        lines.append("Fix result: the smallest safe versions were written into the dependency file and re-scanned. "
+                     f"The project was NOT built or tested, because that needs {fix.get('build_tools') or 'its build tools'}. "
+                     "No code was changed. The exact versions written are:")
+        for p in r["plan"]["plans"]:
+            to = fix.get("targets", {}).get(p["key"], p["target"]) or "no fixed version available"
+            lines.append(f"- {p['package']} {p['current']} -> {to}")
+        if fix.get("gate_after"):
+            lines.append(f"Gate after the re-scan: {'PASS' if fix['gate_after']['passed'] else 'FAIL'} - {fix['gate_after']['reason']}")
+    elif fix:
         lines.append(f"Fix result: {'success' if fix['success'] else 'failed'} using the {fix['strategy']} versions.")
         for p in r["plan"]["plans"]:
             lines.append(f"- {p['package']} {p['current']} -> {fix.get('targets', {}).get(p['key'], p['target'])}")
@@ -44,7 +62,9 @@ def narrative(r, ask):
         return None
     prompt = (f"FACTS:\n{facts(r)}\n\nWrite Markdown with exactly these sections:\n## What was found\n2-3 sentences on the "
               "riskiest issues and what an attacker could do.\n## What changed\n" +
-              ("2-3 sentences on the upgrade and any code change, and whether the gate now passes.\n" if r.get("fix") else
+              ("2-3 sentences on the upgrade and any code change, and whether the gate now passes. Quote versions exactly "
+               "as listed in the facts, never a range or a different version. If the facts say the project was not built "
+               "or tested, say so plainly.\n" if r.get("fix") else
                "Say what the fix agent would need to upgrade.\n") +
               "## What to do next\nTwo bullets. Under 200 words. Only use facts given.")
     text = ask(prompt, SYSTEM)
@@ -76,7 +96,9 @@ def build(r, out_dir, ask=None):
     html = env.get_template("report_devsecops.html").render(
         r=r, b=b, findings=findings, after=after, fix=fix, plan=r.get("plan"), upgrades=upgrades, chart=chart,
         narrative=markdown.markdown(md, extensions=["sane_lists"]), ai_used=text is not None, sources=sources,
-        sev_color=SEV_COLOR, project=Path(r["project"]).name,
+        sev_color=SEV_COLOR, project=Path(r["project"]).name, inv=b["inventory"],
+        manifest=Path(b["inventory"]["manifest"]).name, language=b["inventory"].get("language", "Python"),
+        unchecked=b["vulns"].get("unchecked", []), verified=bool(fix.get("verified", True)) if fix else True,
         model=os.getenv("LLM_MODEL", "") if os.getenv("LLM_PROVIDER") == "api" else os.getenv("OLLAMA_MODEL", ""),
         generated=datetime.now().strftime("%d %b %Y, %H:%M"))
     out_dir.mkdir(parents=True, exist_ok=True)
