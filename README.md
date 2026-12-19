@@ -2,6 +2,8 @@
 
 **▶ [Watch the 8-minute demo video](https://drive.google.com/drive/folders/1XiSkZeu56uw2ESUl-49BdxuCaMgQ4Bpb)**: the profiler, app tracing, the live system monitor and the CVSS gate in action.
 
+**📄 [Read the documentation (PDF)](docs/DiagnostIQ-documentation.pdf)**: the project report, covering the design, how each part works, testing, results and limits.
+
 DiagnostIQ answers three questions about a Windows PC and the software on it, and explains each answer in a report written with AI:
 
 | | Question | What DiagnostIQ does |
