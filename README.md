@@ -1,6 +1,6 @@
 # DiagnostIQ
 
-**▶ [Watch the 7-minute demo video](https://drive.google.com/drive/folders/1XiSkZeu56uw2ESUl-49BdxuCaMgQ4Bpb)**: the profiler, app tracing, the live system monitor and the CVSS gate in action.
+**▶ [Watch the 8-minute demo video](https://drive.google.com/drive/folders/1XiSkZeu56uw2ESUl-49BdxuCaMgQ4Bpb)**: the profiler, app tracing, the live system monitor and the CVSS gate in action.
 
 DiagnostIQ answers three questions about a Windows PC and the software on it, and explains each answer in a report written with AI:
 
@@ -33,7 +33,7 @@ Each part has its own README with the details: [Part 1](part1-calltrace/README.m
 1. Download `DiagnostIQ-windows.zip` from the [latest release](../../releases/latest) and unzip it anywhere.
 2. Open the `DiagnostIQ` folder and double-click `DiagnostIQ.exe`.
 3. Windows asks for administrator permission, because tracing other apps reads Windows' system events. Choose **Yes**.
-4. The dashboard opens in your browser at `http://127.0.0.1:8765`. The black window shows that DiagnostIQ is running; close it to stop.
+4. The dashboard opens in your browser by itself. The black window shows that DiagnostIQ is running; close it to stop.
 
 The app isn't code-signed, so the first time Windows SmartScreen may show "Windows protected your PC". Choose **More info**, then **Run anyway**.
 
@@ -117,7 +117,7 @@ GitHub shows `.html` files as source code. To read them as pages, open the [proj
 ```mermaid
 flowchart TB
   subgraph UI[DiagnostIQ.exe]
-    W[dashboard/static<br>the pages] <--> D[dashboard/server.py<br>local server on 127.0.0.1:8765]
+    W[dashboard/static<br>the pages] <--> D[dashboard/server.py<br>local web server]
   end
   subgraph P1[Part 1 · part1-calltrace]
     L[lib/calltrace.c<br>compiled into a program] --> AC[analyze_calls.py]

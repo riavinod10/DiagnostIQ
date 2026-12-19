@@ -132,9 +132,9 @@ footer.wrap { border-top: 1px solid var(--line); padding-top: 28px; padding-bott
     <div>
       <p class="tag"><i></i>Part 3 · Dependency security</p>
       <h2 id="p3">Is this project safe to ship?</h2>
-      <p>Agents in the build pipeline list every third-party library, look up each known vulnerability and its CVSS score at NIST, and block the build at 7.0 or above.</p>
-      <p>Asked to fix it, they choose safe versions, test them in a clean environment, repair the code if the upgrade broke it, scan again and open a pull request that proves which upgrade needed which change.</p>
-      <div class="result"><strong>9.8 → 0</strong>highest CVSS in the demo project after the fix: 33 vulnerabilities removed, 6 of 6 tests passing.</div>
+      <p>Agents in the build pipeline list every third-party library in a Python, Java or C/C++ project, look up each known vulnerability and its CVSS score at NIST, and block the build at 7.0 or above.</p>
+      <p>Asked to fix a Python project, they choose safe versions, test them in a clean environment, repair the code if the upgrade broke it, scan again and open a pull request that proves which upgrade needed which change. For Java and C/C++ they write the smallest safe versions into the dependency file and scan it again, for the project's own build to test.</p>
+      <div class="result"><strong>9.8 → 0</strong>highest CVSS in the Python demo after the fix: 33 vulnerabilities removed, 6 of 6 tests passing. The Java and C++ demos go from 48 and 77 blocking vulnerabilities to none.</div>
       <div class="links">
         <a href="samples/part3-dependency-security.html">Sample security report</a>
       </div>
